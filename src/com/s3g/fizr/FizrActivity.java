@@ -125,6 +125,7 @@ public final class FizrActivity extends Activity implements DisplayManager.Displ
     }
 
     @Override protected void onStop() {
+        files.stopWebTransfer();
         recording.stop();
         recording.controls.clear();
         controller.reset();

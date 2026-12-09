@@ -3,6 +3,11 @@ package com.s3g.fizr;
 import android.app.Activity;
 import android.app.Dialog;
 import android.content.Intent;
+import android.net.ConnectivityManager;
+import android.net.LinkAddress;
+import android.net.LinkProperties;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.net.Uri;
 import android.provider.DocumentsContract;
 import android.text.InputFilter;
@@ -17,6 +22,8 @@ import android.widget.TextView;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.Inet4Address;
+import java.net.InetAddress;
 import java.nio.file.Files;
 import java.text.SimpleDateFormat;
 import java.util.Date;
@@ -33,13 +40,143 @@ final class FizrFiles {
     private static final String TREE = "projectFolder", CURRENT = "currentProject";
     private final FizrActivity owner;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
-    private int pending;
+    private int pending, transferRequest;
+    private boolean transferStarting;
+    private FizrWebShare transfer;
+    private Dialog transferDialog;
 
     FizrFiles(FizrActivity owner) { this.owner = owner; }
 
     boolean linked() { return owner.projectPreference(TREE, null) != null; }
     boolean busy() { return pending > 0; }
-    void close() { worker.shutdown(); }
+    void close() {
+        stopWebTransfer();
+        worker.shutdown();
+    }
+
+    boolean webTransferActive() { return transfer != null; }
+    boolean webTransferStarting() { return transferStarting; }
+
+    void webTransfer() {
+        if (transferStarting) return;
+        if (transfer != null) {
+            showWebTransfer();
+            return;
+        }
+        Dialog dialog = new Dialog(owner);
+        transferDialog = dialog;
+        LinearLayout content = dialogBody("WEB TRANSFER");
+        transferText(content, "Choose how the computer connects to FIZR.", DIM);
+        transferButton(content, "WI-FI", () -> {
+            dialog.dismiss();
+            startWebTransfer(true);
+        });
+        transferButton(content, "USB", () -> {
+            dialog.dismiss();
+            startWebTransfer(false);
+        });
+        show(dialog, content);
+    }
+
+    private void startWebTransfer(boolean wifi) {
+        if (worker.isShutdown()) return;
+        int request = ++transferRequest;
+        transferStarting = true;
+        Uri linkedTree = linked() ? tree() : null;
+        owner.fileControlsChanged();
+        worker.execute(() -> {
+            FizrWebShare result = null;
+            String problem = null;
+            try {
+                InetAddress address = wifi ? wifiAddress() : InetAddress.getByName("127.0.0.1");
+                FizrFolder folder = linkedTree == null ? null : new FizrFolder(owner.getContentResolver(), linkedTree);
+                if (folder != null) folder.ensureLibrary();
+                result = new FizrWebShare(owner.getAssets()::open, address, FizrWebShare.PORT,
+                        new FizrTransferLibrary(owner.getContentResolver(), folder, owner.recording::pending));
+            } catch (IOException | RuntimeException failure) {
+                problem = failure.getMessage() == null ? "Could not start web transfer" : failure.getMessage();
+                android.util.Log.w("FizrFiles", "Web transfer could not start", failure);
+            }
+            FizrWebShare ready = result;
+            String error = problem;
+            owner.runOnUiThread(() -> {
+                if (request != transferRequest || owner.isFinishing() || owner.isDestroyed()) {
+                    if (ready != null) ready.close();
+                    return;
+                }
+                transferStarting = false;
+                transfer = ready;
+                owner.fileControlsChanged();
+                if (ready == null) owner.fileMessage(error);
+                else showWebTransfer();
+            });
+        });
+    }
+
+    private InetAddress wifiAddress() throws IOException {
+        ConnectivityManager manager = owner.getSystemService(ConnectivityManager.class);
+        if (manager != null) {
+            for (Network network : manager.getAllNetworks()) {
+                NetworkCapabilities capabilities = manager.getNetworkCapabilities(network);
+                if (capabilities == null || !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) continue;
+                LinkProperties properties = manager.getLinkProperties(network);
+                if (properties == null) continue;
+                for (LinkAddress link : properties.getLinkAddresses()) {
+                    InetAddress address = link.getAddress();
+                    if (address instanceof Inet4Address && !address.isLinkLocalAddress() && !address.isLoopbackAddress())
+                        return address;
+                }
+            }
+        }
+        throw new IOException("Connect the Thor to Wi-Fi first");
+    }
+
+    private void showWebTransfer() {
+        Dialog dialog = new Dialog(owner);
+        transferDialog = dialog;
+        LinearLayout content = dialogBody(transfer.wifi ? "WEB TRANSFER  /  WI-FI" : "WEB TRANSFER  /  USB");
+        if (transfer.wifi) {
+            transferText(content, "Open on a computer on the same Wi-Fi:", DIM);
+            transferText(content, transfer.url(), TEXT);
+        } else {
+            transferText(content, "With USB debugging on, run on the computer:", DIM);
+            transferText(content, "python3 scripts/usb-share.py", TEXT);
+            transferText(content, "http://127.0.0.1:8767/", TEXT);
+        }
+        transferText(content, "PAIRING CODE    " + transfer.code, HIT);
+        if (!linked()) transferText(content, "Link a folder with SET FOLDER to receive files.", DIM);
+        transferButton(content, "DONE", dialog::dismiss);
+        transferButton(content, "STOP SHARING", () -> {
+            stopWebTransfer();
+            owner.fileControlsChanged();
+        });
+        show(dialog, content);
+    }
+
+    void stopWebTransfer() {
+        transferRequest++;
+        transferStarting = false;
+        if (transfer != null) {
+            transfer.close();
+            transfer = null;
+        }
+        if (transferDialog != null) {
+            transferDialog.dismiss();
+            transferDialog = null;
+        }
+    }
+
+    private void transferText(LinearLayout content, String message, int color) {
+        TextView line = label(owner, message, color, 13);
+        line.setMinHeight(dp(owner, 28));
+        content.addView(line, new LinearLayout.LayoutParams(-1, -2));
+    }
+
+    private void transferButton(LinearLayout content, String title, Runnable action) {
+        LinearLayout.LayoutParams layout = new LinearLayout.LayoutParams(-1, dp(owner, 44));
+        layout.topMargin = dp(owner, 5);
+        content.addView(key(owner, title, action), layout);
+    }
 
     void chooseFolder() {
         if (busy()) return;

@@ -42,7 +42,7 @@ jar cf "$work/classes.jar" -C "$work/classes" .
 "$tools/d8" --min-api 28 --lib "$android" --output "$work/dex" "$work/classes.jar"
 "$tools/aapt2" compile --dir "$root/res" -o "$work/resources.zip"
 "$tools/aapt2" link -R "$work/resources.zip" --manifest "$root/AndroidManifest.xml" -I "$android" -A "$work/assets" \
-    --min-sdk-version 28 --target-sdk-version 34 --version-code 18 --version-name 0.5.7 -o "$work/fizr.apk"
+    --min-sdk-version 28 --target-sdk-version 34 --version-code 19 --version-name 0.5.8 -o "$work/fizr.apk"
 cp "$work/dex/classes.dex" "$work/"
 cp "$native/libfizr.so" "$work/lib/arm64-v8a/"
 for strip in "$ndk"/toolchains/llvm/prebuilt/*/bin/llvm-strip; do

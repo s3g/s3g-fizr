@@ -11,6 +11,7 @@ import java.util.zip.CRC32;
 final class FizrProject {
     static final String EXT = ".fizr";
     private static final int MAGIC = 0x46495a52, VERSION = 1, MAX_BYTES = 512 * 1024;
+    static final int MAX_FILE_BYTES = MAX_BYTES + 16;
     final FizrState patch;
     final FizrScore score;
     final int scene, brushGain, brushMod, route;

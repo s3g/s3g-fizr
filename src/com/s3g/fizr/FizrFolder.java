@@ -18,12 +18,15 @@ import java.util.UUID;
 import static android.provider.DocumentsContract.Document.COLUMN_DISPLAY_NAME;
 import static android.provider.DocumentsContract.Document.COLUMN_DOCUMENT_ID;
 import static android.provider.DocumentsContract.Document.COLUMN_MIME_TYPE;
+import static android.provider.DocumentsContract.Document.COLUMN_SIZE;
 import static android.provider.DocumentsContract.Document.MIME_TYPE_DIR;
 
 final class FizrFolder {
     static final String NAME = "s3g FIZR", PROJECTS = "Projects", RECORDINGS = "Recordings";
     static final String PROJECT_MIME = "application/octet-stream";
-    private static final String[] COLUMNS = {COLUMN_DOCUMENT_ID, COLUMN_DISPLAY_NAME, COLUMN_MIME_TYPE};
+    private static final String[] COLUMNS = {COLUMN_DOCUMENT_ID, COLUMN_DISPLAY_NAME, COLUMN_MIME_TYPE, COLUMN_SIZE};
+    private static final Object NAMES = new Object();
+    private static final Set<Uri> WRITING = new HashSet<>();
     private final ContentResolver resolver;
     private final Uri tree;
     private Uri root;
@@ -33,8 +36,13 @@ final class FizrFolder {
     static final class Entry {
         final Uri uri;
         final String name, mime;
-        Entry(Uri uri, String name, String mime) {
+        final long bytes;
+
+        Entry(Uri uri, String name, String mime) { this(uri, name, mime, -1); }
+
+        Entry(Uri uri, String name, String mime, long bytes) {
             this.uri = uri;
+            this.bytes = bytes;
             this.name = name;
             this.mime = mime;
         }
@@ -62,15 +70,57 @@ final class FizrFolder {
         directory(root, RECORDINGS);
     }
 
-    List<Entry> projects() throws IOException {
-        ArrayList<Entry> entries = children(directory(root, PROJECTS));
-        entries.removeIf(entry -> MIME_TYPE_DIR.equals(entry.mime) || !entry.name.toLowerCase(Locale.ROOT).endsWith(FizrProject.EXT));
-        entries.sort((a, b) -> String.CASE_INSENSITIVE_ORDER.compare(a.name, b.name));
-        return entries;
+    List<Entry> projects() throws IOException { return sharedFiles(PROJECTS); }
+
+    List<Entry> recordings() throws IOException { return sharedFiles(RECORDINGS); }
+
+    private List<Entry> sharedFiles(String subfolder) throws IOException {
+        synchronized (NAMES) {
+            ArrayList<Entry> entries = children(directory(root, subfolder));
+            entries.removeIf(entry -> MIME_TYPE_DIR.equals(entry.mime) || WRITING.contains(entry.uri)
+                    || !(subfolder.equals(PROJECTS) ? FizrWebShare.isProject(entry.name) : FizrWebShare.isRecording(entry.name)));
+            entries.sort((a, b) -> String.CASE_INSENSITIVE_ORDER.compare(a.name, b.name));
+            return entries;
+        }
     }
 
     Entry save(String subfolder, String name, String mime, Writer writer) throws IOException {
         Uri parent = directory(root, subfolder);
+        Uri file;
+        String candidate;
+        synchronized (NAMES) {
+            candidate = availableName(parent, name);
+            file = create(parent, mime, candidate);
+            WRITING.add(file);
+        }
+        try (OutputStream output = resolver.openOutputStream(file, "w")) {
+            if (output == null) throw new IOException("Android Files could not open the destination.");
+            writer.write(output);
+        } catch (IOException | RuntimeException failure) {
+            try { DocumentsContract.deleteDocument(resolver, file); }
+            catch (IOException | RuntimeException cleanup) { failure.addSuppressed(cleanup); }
+            throw failure;
+        } finally {
+            synchronized (NAMES) { WRITING.remove(file); }
+        }
+        return new Entry(file, candidate, mime);
+    }
+
+    Entry receive(String subfolder, String name, Writer writer) throws IOException {
+        Entry pending = save(subfolder, "FIZR-" + UUID.randomUUID() + ".pending", PROJECT_MIME, writer);
+        try {
+            synchronized (NAMES) {
+                Uri parent = directory(root, subfolder);
+                Uri saved = rename(pending.uri, availableName(parent, name));
+                return new Entry(saved, displayName(saved), PROJECT_MIME);
+            }
+        } catch (IOException | RuntimeException failure) {
+            discard(pending.uri);
+            throw failure;
+        }
+    }
+
+    private String availableName(Uri parent, String name) throws IOException {
         Set<String> existing = new HashSet<>();
         for (Entry entry : children(parent)) existing.add(entry.name.toLowerCase(Locale.ROOT));
         int dot = name.lastIndexOf('.');
@@ -79,16 +129,7 @@ final class FizrFolder {
         for (int suffix = 2; existing.contains(candidate.toLowerCase(Locale.ROOT)); suffix++) {
             candidate = name.substring(0, dot) + " (" + suffix + ")" + name.substring(dot);
         }
-        Uri file = create(parent, mime, candidate);
-        try (OutputStream output = resolver.openOutputStream(file, "w")) {
-            if (output == null) throw new IOException("Android Files could not open the destination.");
-            writer.write(output);
-        } catch (IOException | RuntimeException failure) {
-            try { DocumentsContract.deleteDocument(resolver, file); }
-            catch (IOException | RuntimeException cleanup) { failure.addSuppressed(cleanup); }
-            throw failure;
-        }
-        return new Entry(file, candidate, mime);
+        return candidate;
     }
 
     Entry replaceProject(Uri target, Writer writer) throws IOException {
@@ -105,19 +146,23 @@ final class FizrFolder {
         String token = UUID.randomUUID().toString().substring(0, 8);
         String recoveryName = "FIZR recovery " + token + FizrProject.EXT;
         Entry pending = save(PROJECTS, "FIZR-" + token + ".pending", PROJECT_MIME, writer);
+        synchronized (NAMES) { return replace(current, pending.uri, recoveryName); }
+    }
+
+    private Entry replace(Entry current, Uri pending, String recoveryName) throws IOException {
         Uri recovery;
         try {
             recovery = rename(current.uri, recoveryName);
         } catch (IOException | RuntimeException failure) {
-            discard(pending.uri);
+            discard(pending);
             throw failure;
         }
 
         Uri saved;
         try {
-            saved = rename(pending.uri, current.name);
+            saved = rename(pending, current.name);
         } catch (IOException | RuntimeException failure) {
-            discard(pending.uri);
+            discard(pending);
             String previousName;
             try {
                 previousName = displayName(rename(recovery, current.name));
@@ -155,10 +200,12 @@ final class FizrFolder {
     }
 
     private Uri directory(Uri parent, String name) throws IOException {
-        for (Entry entry : children(parent)) {
-            if (MIME_TYPE_DIR.equals(entry.mime) && entry.name.equalsIgnoreCase(name)) return entry.uri;
+        synchronized (NAMES) {
+            for (Entry entry : children(parent)) {
+                if (MIME_TYPE_DIR.equals(entry.mime) && entry.name.equalsIgnoreCase(name)) return entry.uri;
+            }
+            return create(parent, MIME_TYPE_DIR, name);
         }
-        return create(parent, MIME_TYPE_DIR, name);
     }
 
     private Uri create(Uri parent, String mime, String name) throws IOException {
@@ -174,7 +221,8 @@ final class FizrFolder {
             if (rows == null) throw new IOException("Android Files could not read the folder.");
             while (rows.moveToNext()) {
                 String name = rows.getString(1);
-                if (name != null) results.add(new Entry(document(rows.getString(0)), name, rows.getString(2)));
+                if (name != null) results.add(new Entry(document(rows.getString(0)), name, rows.getString(2),
+                        rows.isNull(3) ? -1 : rows.getLong(3)));
             }
         }
         return results;

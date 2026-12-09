@@ -75,7 +75,7 @@ final class FizrRecording implements FizrTake.Listener {
     void updatePending() { pendingCount = pending().length; }
     void copyPending() { files.copyTakes(pending()); }
 
-    private File[] pending() {
+    File[] pending() {
         File[] takes = folder.listFiles(file -> file.isFile() && file.getName().startsWith("FIZR-")
                 && (file.getName().endsWith(".wav") || file.getName().endsWith(".mp4")));
         return takes == null ? new File[0] : takes;

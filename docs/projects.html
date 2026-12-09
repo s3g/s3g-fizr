@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Projects and performances · s3g FIZR manual</title>
-    <meta name="description" content="Save and reopen projects, record WAV and video, and transfer files over USB.">
+    <meta name="description" content="Save and reopen projects, record WAV and video, and move files over Wi-Fi or USB.">
     <link rel="stylesheet" href="assets/styles.css">
     <script src="assets/lightbox.js" defer></script>
   </head>
@@ -60,6 +60,18 @@
         <p>Choose a mode on <strong>PROJECT</strong> and press <strong>STOP TAKE</strong> from any page when finished. The MP4 modes capture FIZR’s app views. The square layout shows the live buttons and sticks beside the lower panel.</p>
         <p>With a linked folder, completed takes appear in <code>Recordings</code>. If you recorded before linking it, choose the folder and then tap <strong>COPY TAKES</strong>.</p>
 
+        <h2 id="web-transfer">Web transfer</h2>
+        <p>Use <strong>PROJECT → WEB TRANSFER</strong> to send or download <code>.fizr</code> projects, stereo WAVs, and MP4 recordings in a browser.</p>
+        <ol>
+          <li>For <strong>WI-FI</strong>, put the Thor and your computer on the same Wi-Fi network. Open the address shown on the Thor.</li>
+          <li>For <strong>USB</strong>, connect the Thor with a data cable, turn on USB debugging, and approve the computer on the Thor. With Python 3 and <code>adb</code> (Android Platform Tools) installed, run this from the FIZR repository.</li>
+        </ol>
+        <pre><code>python3 scripts/usb-share.py</code></pre>
+        <p>The script opens <code>http://127.0.0.1:8767/</code>. If you already have <code>adb</code> and prefer to set up forwarding directly, run <code>adb -d forward --no-rebind tcp:8767 tcp:37355</code> and open the same address.</p>
+        <p>Enter the eight-digit pairing code shown on the Thor. Use <strong>Download</strong> next to a project or recording. Finished takes on the device are available even before you link a folder.</p>
+        <p>Link a folder with <strong>SET FOLDER</strong> to receive files. In the browser, choose one or more files and press <strong>Send</strong>. Projects go to <code>Projects</code> and recordings go to <code>Recordings</code>. A matching filename gets a numbered copy. On the Thor, use <strong>OPEN</strong> to load an uploaded project.</p>
+        <p><strong>DONE</strong> closes the pairing dialog so you can keep playing. Sharing ends when you press <strong>STOP SHARING</strong> or leave FIZR. Wi-Fi transfer uses local HTTP, so use it on a network you trust. To remove the USB forward from the computer, run <code>python3 scripts/usb-share.py --close</code>.</p>
+
         <h2 id="copy">Copy to a computer</h2>
         <p>Connect the Thor over USB and copy the <code>s3g FIZR</code> folder from <strong>Documents</strong> using Android file transfer. With USB debugging and <code>adb</code> available, the repository also includes a copy command.</p>
         <pre><code>./scripts/copy-from-thor.sh</code></pre>
@@ -75,6 +87,7 @@
           <li><a href="#folder">Link a folder</a></li>
           <li><a href="#save">Save and reopen a project</a></li>
           <li><a href="#recording">Record a performance</a></li>
+          <li><a href="#web-transfer">Web transfer</a></li>
           <li><a href="#copy">Copy to a computer</a></li>
         </ul>
       </nav>

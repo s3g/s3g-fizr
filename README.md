@@ -26,7 +26,9 @@ selected node and **R1** fractures it. **L2** toggles the spectrogram and stereo
 meters, and **R2** switches D-pad focus between the matrix and the lower panel.
 
 Store patches and control clips under **SCENES**. Use **PROJECT** to save a
-`.fizr` file or record a take.
+`.fizr` file or record a take. **PROJECT → WEB TRANSFER** sends projects and
+WAV or MP4 recordings between the Thor and a computer over Wi-Fi or USB.
+See [Web transfer](docs/projects.html#web-transfer).
 
 ## License
 

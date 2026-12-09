@@ -30,7 +30,7 @@ final class FizrPanel extends LinearLayout {
     private final TextView readout;
     private final Button[] tabs = new Button[PAGES.length];
     private final Button run, analysis, capture;
-    private Button linkFolder, saveCurrent, saveProject, openProject, copyTakes, wave, upperVideo, bothVideo;
+    private Button linkFolder, saveCurrent, saveProject, openProject, copyTakes, webTransfer, wave, upperVideo, bothVideo;
     private TextView folderStatus;
     private final ArrayList<Fader> controls = new ArrayList<>();
     private final ArrayList<Choice> choices = new ArrayList<>();
@@ -107,7 +107,7 @@ final class FizrPanel extends LinearLayout {
         Arrays.fill(sceneButtons, null);
         Arrays.fill(stepButtons, null);
         meters = null;
-        linkFolder = saveCurrent = saveProject = openProject = copyTakes = wave = upperVideo = bothVideo = null;
+        linkFolder = saveCurrent = saveProject = openProject = copyTakes = webTransfer = wave = upperVideo = bothVideo = null;
         folderStatus = null;
         for (int i = 0; i < tabs.length; i++) tab(tabs[i], i == page);
         if (page == 0) patchPage();
@@ -284,7 +284,9 @@ final class FizrPanel extends LinearLayout {
         body.addView(takes);
         LinearLayout exports = row();
         copyTakes = key(getContext(), "COPY TAKES", app.recording::copyPending);
+        webTransfer = key(getContext(), "WEB TRANSFER", app.files::webTransfer);
         share(exports, copyTakes, 44);
+        share(exports, webTransfer, 44);
         body.addView(exports);
     }
 
@@ -310,6 +312,9 @@ final class FizrPanel extends LinearLayout {
         available(bothVideo, !active && app.captureLower() != null);
         buttonText(copyTakes, pending == 0 ? "COPY TAKES" : "COPY TAKES (" + pending + ")");
         available(copyTakes, !busy && pending > 0);
+        buttonText(webTransfer, app.files.webTransferStarting() ? "STARTING..." :
+                app.files.webTransferActive() ? "WEB TRANSFER ON" : "WEB TRANSFER");
+        available(webTransfer, !app.files.webTransferStarting());
     }
 
     private void scenePage() {

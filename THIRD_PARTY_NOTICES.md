@@ -23,9 +23,9 @@ from [s3g-dsp](https://github.com/s3g/s3g-dsp). The frequency shifter in
 `native/fizr_engine.h` adapts the phase splitter from s3g Feedback Shift in the
 same project.
 
-The audio and video capture code and controller overlay adapt
-[s3g TRKR](https://github.com/s3g/s3g-trkr). The manual stylesheet, image viewer,
-and Thor drawing also adapt the TRKR manual.
+The audio and video capture code, controller overlay, browser file transfer,
+and USB forwarding script adapt [s3g TRKR](https://github.com/s3g/s3g-trkr).
+The manual stylesheet, image viewer, and Thor drawing also adapt the TRKR manual.
 
 Copyright © 2026 Shawn Greenlee. The derived source and manual assets use the
 [BSD 3-Clause License](LICENSE).
