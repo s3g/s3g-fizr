@@ -1,17 +1,33 @@
 # s3g FIZR
 
-An eight-node feedback instrument for the AYN Thor. A shared signed matrix links no-input circuits, Fissure material bodies, frequency shifters, and ring modulators.
+s3g FIZR is an eight-node feedback instrument for the AYN Thor. Use the signed
+matrix or animated wire view to patch circuits, Fissure, frequency shifters, and
+ring modulators. Record control gestures, arrange scenes in Hz, and capture a
+performance as stereo WAV or video.
 
-## Play
+[Illustrated manual](https://s3g.github.io/s3g-fizr/) ·
+[Manual source](docs/index.html)
 
-Press **RUN** to seed the network. **STRIKE** injects the selected node. **FRACTURE** opens a short break and forces a material failure on a Fissure node. **PANIC** clears the sounding network. The patch is saved on the device. Start, L1, and R1 control Run, Strike, and Fracture. The D-pad moves lower-panel focus. Select activates a button or toggles slider adjustment.
+![s3g FIZR on the AYN Thor, with animated feedback wires beside the XY brush.](docs/images/wires.webp)
 
-On the upper **GRID**, columns send and rows receive. Tap a cell to cycle polarity and clear it. Drag with **PAINT** to stamp the signed **BRUSH** value, including on cells crossed between touch events. Brush zero erases. **TRIM** makes a vertical drag adjust a single cell. **WIRES** edits the same matrix as cables. Drag from source to destination to connect or remove a route, or tap a cable to select it.
+## Install
 
-On the lower **MOTION** page, Flow, Chase, and Scatter move the gains of patched routes. **WEIGHT** in the patch page changes how much each route follows that field. Positive weights follow the field and negative weights invert its movement. **HOLD** freezes the field. The upper display shows the effective gain, which also follows destination normalization.
+FIZR requires Android 9 or later and a 64-bit ARM device. On the Thor, the patch
+opens on the upper screen and the controls on the lower screen.
 
-**NODE** selects the circuit and sets its level, drive, tuning, and color. Tune varies shift frequency in Shift and Ring. In Circuit and Fissure it tunes the resonant body. **MIX** sets output level and network regeneration.
+For a published build, open the APK under [Releases](https://github.com/s3g/s3g-fizr/releases)
+on the Thor. To build your own APK, follow the [build instructions](docs/building.md).
 
-## Build
+## Start playing
 
-Run `./scripts/build-apk.sh` with JDK 17, CMake, Android Platform and Build Tools 34, and Android NDK 30.0.16248370. The local build is signed at `build/s3g-fizr.apk`. Run `./scripts/test-host.sh` for the engine and patch checks.
+Press **RUN** or **Start** to seed the network. Set the XY brush and paint the
+matrix, or drag from a source to a destination in **WIRES**. **L1** strikes the
+selected node and **R1** fractures it. **L2** toggles the spectrogram and stereo
+meters, and **R2** switches D-pad focus between the matrix and the lower panel.
+
+Store patches and control clips under **SCENES**. Use **PROJECT** to save a
+`.fizr` file or record a take.
+
+## License
+
+[BSD 3-Clause](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)

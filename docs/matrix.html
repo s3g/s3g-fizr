@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Patch the matrix · s3g FIZR manual</title>
+    <meta name="description" content="Paint and trim feedback connections, use the wire view, and modulate the matrix.">
+    <link rel="stylesheet" href="assets/styles.css">
+    <script src="assets/lightbox.js" defer></script>
+  </head>
+  <body>
+    <a class="skip" href="#content">Skip to content</a>
+    <header class="site-header">
+      <a class="brand" href="index.html">s3g FIZR <span>MANUAL</span></a>
+      <nav class="top-nav" aria-label="Manual chapters">
+        <a href="index.html">Start</a>
+        <a href="interface.html">Interface</a>
+        <a href="matrix.html" aria-current="page">Matrix</a>
+        <a href="nodes.html">Nodes</a>
+        <a href="mix.html">Mix</a>
+        <a href="scenes.html">Scenes</a>
+        <a href="projects.html">Projects</a>
+        <a href="https://github.com/s3g/s3g-fizr">GitHub</a>
+      </nav>
+    </header>
+    <div class="page-shell">
+      <main class="content" id="content">
+        <h1>Patch the matrix</h1>
+        <p class="lead">Every cell routes one node into another. Gain controls the strength and polarity of the connection. Modulation controls how the motion field changes that gain.</p>
+
+        <h2 id="grid">Grid</h2>
+        <p>Read a cell as source column to destination row. For example, <strong>S1 → D2</strong> sends node 1 into node 2. Add the reverse route to create a loop between the two. The diagonal feeds each node back into itself.</p>
+        <p>In <strong>PAINT</strong>, tap or drag to stamp both brush values. Set brush gain to zero, or press <kbd>X</kbd>, to clear a connection. In <strong>TRIM</strong>, drag vertically to adjust the selected value. Use <strong>GAIN</strong> or <strong>MOD</strong> to choose the value shown on the grid and edited by the left stick.</p>
+
+        <h2 id="xy-pad">XY pad</h2>
+        <div class="table-scroll">
+        <table class="parameter-table">
+          <thead><tr><th scope="col">Mode</th><th scope="col">Use</th></tr></thead>
+          <tbody>
+            <tr><td>BRUSH</td><td>Set gain on the horizontal axis and modulation on the vertical axis. Every painted cell reuses those values until you move the pad again.</td></tr>
+            <tr><td>ROUTE</td><td>Choose a cell or wire and drag from its current values. The right-stick click zeros gain and modulation for that route.</td></tr>
+          </tbody>
+        </table>
+        </div>
+
+        <h2 id="wires">Wires</h2>
+        <figure class="screen">
+          <a class="figure-link" href="images/wires.webp">
+            <img src="images/wires.webp" width="1920" height="1080" alt="Wire view showing live signal traces between the eight source and eight destination ports." loading="lazy" decoding="async">
+          </a>
+          <figcaption>The cable itself shows the signal passing through the connection.</figcaption>
+        </figure>
+        <p>Drag from a source port on the left to a destination port on the right. This adds a connection using the brush, or removes the existing connection. Tap a wire to select it.</p>
+        <p>In <strong>GAIN</strong>, orange is positive and cyan is negative. In <strong>MOD</strong>, lavender is positive, green is negative, and gray is zero. Thicker lines indicate stronger modulation amounts in MOD view. The live gain readout reports the gain after motion and routing normalization.</p>
+
+        <h2 id="route-fade">Route Fade and randomization</h2>
+        <p>Use <strong>PATCH → ROUTE FADE</strong> to set the time for adding and removing connections. The setting ranges from 0 to 1,000 ms, defaults to 80 ms, and applies to both the signal and its grid or wire animation. FIZR remembers it across projects and app launches.</p>
+        <p><strong>RND</strong> draws a new network and changes the node engines, levels, drive, tuning, and color. The master output, regeneration, and motion settings carry through. <strong>UNDO RND</strong> restores the patch you had before that randomization. Both use Route Fade for the new routes, removed routes, and gain or modulation changes on existing routes.</p>
+
+        <h2 id="motion">Motion</h2>
+        <p>Set <strong>DEPTH</strong> for the whole field and <strong>ROUTE MOD</strong> for the selected route. Positive values follow the field and negative values invert its movement. <strong>OFF</strong> lets the saved gain set each route directly.</p>
+        <div class="table-scroll">
+        <table class="parameter-table">
+          <thead><tr><th scope="col">Shape</th><th scope="col">Movement</th></tr></thead>
+          <tbody>
+            <tr><td>FLOW</td><td>Runs a wave across the matrix with an offset between neighboring routes.</td></tr>
+            <tr><td>CHASE</td><td>Moves a focus around the ring of destinations.</td></tr>
+            <tr><td>SCATTER</td><td>Spreads the pulse phases across the connections for less regular patterns.</td></tr>
+          </tbody>
+        </table>
+        </div>
+        <ul>
+          <li><strong>LEVEL</strong> scales routes down from their saved gains.</li>
+          <li><strong>SWING</strong> moves signed gains through zero and can reverse polarity.</li>
+          <li><strong>GATE</strong> switches between strong and weak routing. At full depth and modulation it can close a route.</li>
+        </ul>
+        <p><strong>RATE ×1</strong> goes from 0.03125 to 8 Hz. <strong>RATE ×8</strong> extends that range to 0.25 through 64 Hz. Use <strong>HOLD</strong> to freeze the field at its current position.</p>
+        <nav class="chapter-nav" aria-label="Adjacent chapters">
+          <a href="interface.html" rel="prev">← Interface</a>
+          <a href="nodes.html" rel="next">Nodes →</a>
+        </nav>
+      </main>
+      <nav class="toc" aria-label="On this page">
+        <h2>On this page</h2>
+        <ul>
+          <li><a href="#grid">Grid</a></li>
+          <li><a href="#xy-pad">XY pad</a></li>
+          <li><a href="#wires">Wires</a></li>
+          <li><a href="#route-fade">Route Fade and randomization</a></li>
+          <li><a href="#motion">Motion</a></li>
+        </ul>
+      </nav>
+    </div>
+    <dialog class="lightbox" aria-label="Enlarged manual figure">
+      <form method="dialog"><button type="submit" autofocus>Close image</button></form>
+      <img alt="">
+    </dialog>
+  </body>
+</html>

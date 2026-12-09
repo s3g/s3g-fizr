@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Projects and performances · s3g FIZR manual</title>
+    <meta name="description" content="Save and reopen projects, record WAV and video, and transfer files over USB.">
+    <link rel="stylesheet" href="assets/styles.css">
+    <script src="assets/lightbox.js" defer></script>
+  </head>
+  <body>
+    <a class="skip" href="#content">Skip to content</a>
+    <header class="site-header">
+      <a class="brand" href="index.html">s3g FIZR <span>MANUAL</span></a>
+      <nav class="top-nav" aria-label="Manual chapters">
+        <a href="index.html">Start</a>
+        <a href="interface.html">Interface</a>
+        <a href="matrix.html">Matrix</a>
+        <a href="nodes.html">Nodes</a>
+        <a href="mix.html">Mix</a>
+        <a href="scenes.html">Scenes</a>
+        <a href="projects.html" aria-current="page">Projects</a>
+        <a href="https://github.com/s3g/s3g-fizr">GitHub</a>
+      </nav>
+    </header>
+    <div class="page-shell">
+      <main class="content" id="content">
+        <h1>Projects and performances</h1>
+        <p class="lead">Save the working patch, scenes, sequence, and clips as a portable project. Capture the final mix or both displays and copy the takes to a computer.</p>
+
+        <h2 id="folder">Link a folder</h2>
+        <figure class="screen">
+          <a class="figure-link" href="images/projects.webp">
+            <img src="images/projects.webp" width="1240" height="1080" alt="PROJECT page with Set Folder, Save Current, Save As, Open, and the three recording modes." loading="lazy" decoding="async">
+          </a>
+          <figcaption>Project files and performance takes share the Documents library.</figcaption>
+        </figure>
+        <ol>
+          <li>Open <strong>PROJECT → SET FOLDER</strong>.</li>
+          <li>Choose <strong>Documents</strong> in Android Files and tap <strong>Use this folder</strong>.</li>
+          <li>FIZR creates <code>Documents/s3g FIZR/Projects</code> and <code>Documents/s3g FIZR/Recordings</code>.</li>
+        </ol>
+
+        <h2 id="save">Save and reopen a project</h2>
+        <p><strong>OPEN</strong> lists the <code>.fizr</code> projects in the linked folder. The <strong>CURRENT</strong> line shows the file you opened or last saved.</p>
+        <p><strong>SAVE CURRENT</strong> updates that file. On the first save, it asks for a name. <strong>SAVE AS</strong> creates a separate named copy and makes it the current project.</p>
+        <p>Keep the project file when moving between devices or changing APK signing keys. It contains the working patch, all scenes, the sequence, control clips, pan, and patch editing settings. Copy a <code>.fizr</code> file into <code>Projects</code> on the other device to open it there.</p>
+
+        <h2 id="recording">Record a performance</h2>
+        <div class="table-scroll">
+        <table class="parameter-table">
+          <thead><tr><th scope="col">Mode</th><th scope="col">Recording</th></tr></thead>
+          <tbody>
+            <tr><td>STEREO WAV</td><td>Final stereo mix at 48 kHz, 16-bit PCM.</td></tr>
+            <tr><td>UPPER MP4</td><td>Upper app screen with stereo audio.</td></tr>
+            <tr><td>BOTH MP4</td><td>Both app screens and a controller activity overlay in a 1080 × 1080 video with stereo audio.</td></tr>
+          </tbody>
+        </table>
+        </div>
+        <p>Choose a mode on <strong>PROJECT</strong> and press <strong>STOP TAKE</strong> from any page when finished. The MP4 modes capture FIZR’s app views. The square layout shows the live buttons and sticks beside the lower panel.</p>
+        <p>With a linked folder, completed takes appear in <code>Recordings</code>. If you recorded before linking it, choose the folder and then tap <strong>COPY TAKES</strong>.</p>
+
+        <h2 id="copy">Copy to a computer</h2>
+        <p>Connect the Thor over USB and copy the <code>s3g FIZR</code> folder from <strong>Documents</strong> using Android file transfer. With USB debugging and <code>adb</code> available, the repository also includes a copy command.</p>
+        <pre><code>./scripts/copy-from-thor.sh</code></pre>
+        <p>The script puts a dated copy under <code>Documents/s3g FIZR</code> on the computer and opens it in Finder on macOS. Pass a local destination as its first argument to choose another folder.</p>
+        <nav class="chapter-nav" aria-label="Adjacent chapters">
+          <a href="scenes.html" rel="prev">← Scenes</a>
+          <span></span>
+        </nav>
+      </main>
+      <nav class="toc" aria-label="On this page">
+        <h2>On this page</h2>
+        <ul>
+          <li><a href="#folder">Link a folder</a></li>
+          <li><a href="#save">Save and reopen a project</a></li>
+          <li><a href="#recording">Record a performance</a></li>
+          <li><a href="#copy">Copy to a computer</a></li>
+        </ul>
+      </nav>
+    </div>
+    <dialog class="lightbox" aria-label="Enlarged manual figure">
+      <form method="dialog"><button type="submit" autofocus>Close image</button></form>
+      <img alt="">
+    </dialog>
+  </body>
+</html>

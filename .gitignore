@@ -1,4 +1,20 @@
+# Local builds, signing keys, and packages
 /build/
 /.debug/
-.DS_Store
 *.apk
+*.aab
+*.apks
+*.idsig
+*.jks
+*.keystore
+*.p12
+*.pfx
+
+# Local IDE and environment settings
+/.gradle/
+/.idea/
+/.cxx/
+local.properties
+.env
+.env.*
+.DS_Store

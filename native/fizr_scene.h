@@ -1,0 +1,388 @@
+#pragma once
+
+#include "fizr_clip.h"
+
+namespace fizr {
+
+inline constexpr int SceneSteps = 16, ScenePacketSize = 2 + SceneSteps * (2 + Parameters);
+inline constexpr float MinSceneHz = .03125f, MaxSceneHz = 64.f;
+
+struct SceneStep {
+    Patch patch{};
+    int fadeMs = 0;
+    int slot = -1;
+};
+
+struct SceneProgram {
+    std::array<SceneStep, SceneSteps> steps{};
+    int length = 0;
+    float hertz = 1.f;
+};
+
+class SceneMixer {
+public:
+    void useClips(const ClipBank& bank) noexcept { clips_ = &bank; }
+
+    void prepare(int rate) noexcept {
+        rate_ = rate;
+        for (auto& deck : decks_) {
+            deck.engine.prepare(rate);
+            deck.loaded = false;
+            deck.lastUse = 0;
+            deck.setClip(-1);
+            deck.resetFade(0.);
+        }
+        cutFrames_ = std::max(1, rate / 500);
+        handoffFrames_ = std::max(1, rate / 250);
+        release_ = 1.f - std::exp(-1.f / (.050f * rate));
+        lead_ = 0;
+        decks_[lead_].resetFade(1.);
+        nextUse_ = 0;
+        queuedFrames_ = -1;
+        peak_ = 0;
+        limit_ = 1;
+    }
+
+    void setPatch(const Patch& patch, int slot = -1, int routeFadeFrames = -1, bool fadeChangedRoutes = false) noexcept {
+        queuedFrames_ = -1;
+        auto& lead = decks_[lead_];
+        if (lead.slot != slot) lead.setClip(slot);
+        lead.base = patch;
+        lead.engine.setPatch(patch, routeFadeFrames, fadeChangedRoutes);
+        lead.needsClipUpdate = true;
+        lead.loaded = true;
+        lead.lastUse = ++nextUse_;
+        setOutput(patch[Level]);
+    }
+
+    void setOutput(float output) noexcept {
+        output_ = output;
+        for (auto& deck : decks_) {
+            deck.base[Level] = output;
+            deck.engine.setOutput(output);
+        }
+    }
+
+    void recall(Patch patch, int frames, int slot = -1) noexcept {
+        patch[Level] = output_;
+        queuedFrames_ = -1;
+        if (patch == decks_[lead_].base && slot == decks_[lead_].slot) return;
+        const int ready = cachedDeck(patch, slot);
+        const int target = ready >= 0 ? ready : idleDeck();
+        if (target >= 0) {
+            transition(target, patch, frames, slot);
+            return;
+        }
+
+        // All three decks are audible. Retire the quietest tail smoothly before loading it.
+        int tail = -1;
+        for (int i = 0; i < DeckCount; ++i) {
+            if (i != lead_ && (tail < 0 || decks_[i].power < decks_[tail].power)) tail = i;
+        }
+        auto& fading = decks_[tail];
+        if (fading.remaining > handoffFrames_) fading.ramp(0., handoffFrames_);
+        queued_ = patch;
+        queuedSlot_ = slot;
+        queuedFrames_ = frames;
+    }
+
+    void resetSignal() noexcept {
+        for (int i = 0; i < DeckCount; ++i) {
+            auto& deck = decks_[i];
+            deck.engine.resetSignal();
+            deck.loaded = deck.loaded && i == lead_;
+            deck.resetFade(i == lead_ ? 1. : 0.);
+        }
+        queuedFrames_ = -1;
+        peak_ = 0;
+        limit_ = 1;
+    }
+
+    void strike(unsigned mask, bool fracture) noexcept {
+        for (auto& deck : decks_) {
+            if (deck.audible()) deck.engine.strike(mask, fracture);
+        }
+    }
+
+    void reseed() noexcept { strike(0xffu, false); }
+    void restartClip() noexcept { decks_[lead_].setClip(decks_[lead_].slot); }
+
+    int playingClipSlot() const noexcept {
+        const auto& deck = decks_[lead_];
+        const auto* clip = clipFor(deck.slot);
+        return clip != nullptr && clip->active() ? deck.slot : -1;
+    }
+
+    int clipTick() const noexcept {
+        const auto& deck = decks_[lead_];
+        const auto* clip = clipFor(deck.slot);
+        return clip == nullptr ? 0 : ControlClip::tick(deck.clipFrame, clip->frames(rate_));
+    }
+
+    const Patch& controls() const noexcept { return decks_[lead_].engine.controls(); }
+
+    int soundingDecks() const noexcept {
+        int total = 0;
+        for (const auto& deck : decks_) total += deck.audible() ? 1 : 0;
+        return total;
+    }
+
+    std::array<float, Readout> readout() const noexcept {
+        auto current = decks_[lead_].engine.readout();
+        if (soundingDecks() > 1) {
+            const double total = totalPower();
+            std::fill(current.begin() + MeterOffset, current.begin() + AudioMeters, 0.f);
+            for (const auto& deck : decks_) {
+                if (deck.power <= 0.) continue;
+                const auto source = deck.engine.readout();
+                const float gain = static_cast<float>(std::sqrt(deck.power / total));
+                for (int i = MeterOffset; i < AudioMeters; ++i) current[i] += source[i] * gain;
+            }
+        }
+        current[AudioMeters] = peak_;
+        current[AudioMeters + 1] = std::min(current[AudioMeters + 1], limit_);
+        return current;
+    }
+
+    void render(float* stereo, int frames, bool running, WireScope* scope = nullptr) noexcept {
+        while (frames > 0) {
+            startQueued();
+            if (soundingDecks() == 1 && decks_[lead_].remaining == 0) {
+                decks_[lead_].render(stereo, frames, running, scope, clipFor(decks_[lead_].slot), rate_);
+                meterOutput(stereo, frames);
+                return;
+            }
+
+            int count = std::min(frames, ScratchFrames);
+            for (int i = 0; i < DeckCount; ++i) {
+                if (decks_[i].remaining > 0) count = std::min(count, decks_[i].remaining);
+            }
+            std::array<bool, DeckCount> audible{};
+            for (int i = 0; i < DeckCount; ++i) {
+                audible[i] = decks_[i].audible();
+                if (audible[i]) decks_[i].render(scratch_[i].data(), count, running,
+                        i == lead_ ? scope : nullptr, clipFor(decks_[i].slot), rate_);
+            }
+            for (int i = 0; i < count; ++i) {
+                const double total = totalPower();
+                float left = 0, right = 0;
+                for (int j = 0; j < DeckCount; ++j) {
+                    if (!audible[j]) continue;
+                    const float gain = static_cast<float>(std::sqrt(decks_[j].power / total));
+                    left += scratch_[j][2 * i] * gain;
+                    right += scratch_[j][2 * i + 1] * gain;
+                    decks_[j].advance();
+                }
+                stereo[2 * i] = left;
+                stereo[2 * i + 1] = right;
+            }
+            meterOutput(stereo, count);
+            stereo += 2 * count;
+            frames -= count;
+        }
+    }
+
+private:
+    struct Deck {
+        Engine engine;
+        Patch base{};
+        unsigned clipVersion = 0;
+        int slot = -1, clipFrame = 0, clipCountdown = 0;
+        bool needsClipUpdate = false, hadClip = false;
+        double power = 0, target = 0, delta = 0;
+        int remaining = 0;
+        uint64_t lastUse = 0;
+        bool loaded = false;
+
+        void setClip(int scene) noexcept {
+            slot = scene;
+            clipFrame = clipCountdown = 0;
+            needsClipUpdate = true;
+        }
+
+        void render(float* stereo, int frames, bool running, WireScope* scope, const ControlClip* clip, int rate) noexcept {
+            const bool useClip = running && clip != nullptr && clip->active();
+            if (!useClip) {
+                if (hadClip && running) {
+                    engine.setPatch(base);
+                    hadClip = false;
+                }
+                engine.render(stereo, frames, running, scope);
+                if (running && clip != nullptr) clipFrame = (clipFrame + frames) % clip->frames(rate);
+                return;
+            }
+
+            const int period = clip->frames(rate);
+            if (needsClipUpdate || clipVersion != clip->version()) {
+                clipVersion = clip->version();
+                clipFrame %= period;
+                clipCountdown = 0;
+                needsClipUpdate = false;
+            }
+            hadClip = true;
+            while (frames > 0) {
+                if (clipCountdown <= 0) {
+                    auto applied = base;
+                    clip->apply(applied, ControlClip::tick(clipFrame, period));
+                    if (applied != engine.controls()) engine.setPatch(applied);
+                    clipCountdown = std::min(64, period - clipFrame);
+                }
+                const int count = std::min(frames, clipCountdown);
+                engine.render(stereo, count, running, scope);
+                stereo += count * 2;
+                frames -= count;
+                clipCountdown -= count;
+                clipFrame = (clipFrame + count) % period;
+            }
+        }
+
+        bool audible() const noexcept { return power > 0. || target > 0.; }
+
+        void resetFade(double next) noexcept {
+            power = target = next;
+            remaining = 0;
+        }
+
+        void ramp(double to, int frames) noexcept {
+            if (power == to) {
+                resetFade(to);
+                return;
+            }
+            remaining = frames;
+            target = to;
+            delta = (target - power) / frames;
+        }
+
+        void advance() noexcept {
+            if (remaining > 0) power = --remaining == 0 ? target : std::clamp(power + delta, 0., 1.);
+        }
+    };
+
+    const ControlClip* clipFor(int slot) const noexcept {
+        return clips_ != nullptr && slot >= 0 && slot < SceneSlots ? &(*clips_)[slot] : nullptr;
+    }
+
+    int cachedDeck(const Patch& patch, int slot) const noexcept {
+        for (int i = 0; i < DeckCount; ++i) {
+            if (decks_[i].loaded && decks_[i].base == patch && decks_[i].slot == slot) return i;
+        }
+        return -1;
+    }
+
+    int idleDeck() const noexcept {
+        int oldest = -1;
+        for (int i = 0; i < DeckCount; ++i) {
+            if (decks_[i].audible()) continue;
+            if (!decks_[i].loaded) return i;
+            if (oldest < 0 || decks_[i].lastUse < decks_[oldest].lastUse) oldest = i;
+        }
+        return oldest;
+    }
+
+    double totalPower() const noexcept {
+        double total = 0;
+        for (const auto& deck : decks_) total += deck.power;
+        return std::max(total, 1.e-12);
+    }
+
+    void transition(int next, const Patch& patch, int frames, int slot) noexcept {
+        auto& incoming = decks_[next];
+        if (!incoming.loaded || incoming.base != patch || incoming.slot != slot) {
+            incoming.engine.startScene(patch);
+            incoming.base = patch;
+            incoming.loaded = true;
+            incoming.hadClip = false;
+        }
+        if (!incoming.audible()) incoming.setClip(slot);
+        incoming.lastUse = ++nextUse_;
+        const int duration = std::max(cutFrames_, frames);
+        for (int i = 0; i < DeckCount; ++i) {
+            auto& outgoing = decks_[i];
+            // Older tails keep their original endpoint unless a cut was requested.
+            if (i != next && (i == lead_ || (frames == 0 && outgoing.audible()))) outgoing.ramp(0., duration);
+        }
+        lead_ = next;
+        incoming.ramp(1., duration);
+    }
+
+    void startQueued() noexcept {
+        if (queuedFrames_ < 0) return;
+        const int target = idleDeck();
+        if (target < 0) return;
+        const int frames = queuedFrames_;
+        queuedFrames_ = -1;
+        queued_[Level] = output_;
+        transition(target, queued_, frames, queuedSlot_);
+    }
+
+    void meterOutput(float* samples, int frames) noexcept {
+        for (int i = 0; i < frames; ++i) {
+            const float peak = std::max(std::abs(samples[2 * i]), std::abs(samples[2 * i + 1]));
+            limit_ = std::min(.88f / std::max(.88f, peak), limit_ + (1.f - limit_) * release_);
+            samples[2 * i] *= limit_;
+            samples[2 * i + 1] *= limit_;
+            peak_ = std::max(peak * limit_, peak_ * .9997f);
+        }
+    }
+
+    static constexpr int DeckCount = 3, ScratchFrames = 128;
+    std::array<Deck, DeckCount> decks_;
+    std::array<std::array<float, ScratchFrames * 2>, DeckCount> scratch_{};
+    Patch queued_{};
+    const ClipBank* clips_ = nullptr;
+    uint64_t nextUse_ = 0;
+    int rate_ = 48000, lead_ = 0, queuedSlot_ = -1, queuedFrames_ = -1, cutFrames_ = 96, handoffFrames_ = 192;
+    float output_ = 0, peak_ = 0, limit_ = 1, release_ = .001f;
+};
+
+class ScenePlayer {
+public:
+    void prepare(int rate) noexcept {
+        rate_ = rate;
+        period_ = rate / static_cast<double>(program_.hertz);
+        rewind();
+    }
+
+    void setProgram(const SceneProgram& next) noexcept {
+        const double nextPeriod = rate_ / static_cast<double>(next.hertz);
+        if (step_ >= next.length) rewind();
+        else untilNext_ *= nextPeriod / period_;
+        program_ = next;
+        period_ = nextPeriod;
+    }
+
+    bool ready() const noexcept { return program_.length > 0; }
+    int step() const noexcept { return step_; }
+
+    void rewind() noexcept {
+        step_ = -1;
+        untilNext_ = 0.;
+    }
+
+    void render(SceneMixer& mixer, float* stereo, int frames, float output, WireScope* scope = nullptr) noexcept {
+        mixer.setOutput(output);
+        while (frames > 0) {
+            if (untilNext_ <= 0.) {
+                step_ = (step_ + 1) % program_.length;
+                const SceneStep& step = program_.steps[step_];
+                untilNext_ += period_;
+                const int fade = static_cast<int>((static_cast<int64_t>(step.fadeMs) * rate_ + 500) / 1000);
+                const int twoSteps = static_cast<int>(std::ceil(untilNext_ + period_));
+                mixer.recall(step.patch, std::min(fade, twoSteps), step.slot);
+            }
+            const int available = static_cast<int>(std::ceil(untilNext_));
+            const int count = std::min(frames, available);
+            mixer.render(stereo, count, true, scope);
+            stereo += count * 2;
+            frames -= count;
+            untilNext_ -= count;
+        }
+    }
+
+private:
+    SceneProgram program_{};
+    int rate_ = 48000, step_ = -1;
+    double period_ = 48000., untilNext_ = 0.;
+};
+
+} // namespace fizr

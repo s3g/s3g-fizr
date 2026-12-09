@@ -1,4 +1,6 @@
-#include "fizr_engine.h"
+#include "fizr_scene.h"
+#include "fizr_capture.h"
+#include "fizr_analysis.h"
 
 #include <aaudio/AAudio.h>
 #include <jni.h>
@@ -7,12 +9,16 @@
 #include <atomic>
 #include <cstdint>
 #include <new>
+#include <time.h>
 
 namespace {
+
+constexpr int LiveClip = -2, NoScene = -1;
 
 class Audio {
 public:
     Audio() noexcept {
+        engine_.useClips(clips_);
         for (auto& value : mailbox_) value.store(0, std::memory_order_relaxed);
         for (auto& value : readout_) value.store(0, std::memory_order_relaxed);
     }
@@ -43,6 +49,11 @@ public:
         const int burst = AAudioStream_getFramesPerBurst(stream_);
         if (burst > 0) AAudioStream_setBufferSizeInFrames(stream_, 3 * burst);
         engine_.prepare(rate_);
+        player_.prepare(rate_);
+        analysis_.prepare(rate_);
+        wasSequencing_ = false;
+        wireScope_.prepare(rate_);
+        capturingWires_ = false;
         applied_ = -1;
         wasRunning_ = false;
         error_.store(0, std::memory_order_relaxed);
@@ -58,13 +69,58 @@ public:
         stream_ = nullptr;
         rate_ = 0;
         for (auto& value : readout_) value.store(0, std::memory_order_relaxed);
+        sceneStep_.store(-1, std::memory_order_relaxed);
+        wireScope_.reset();
     }
 
-    void patch(const fizr::Patch& patch) noexcept {
+    void patch(const fizr::Patch& patch, int fadeMs, int slot, int routeFadeMs, bool fadeChangedRoutes) noexcept {
         // The callback skips the publication if the UI is partway through a patch.
         sequence_.fetch_add(1);
         for (int i = 0; i < fizr::Parameters; ++i) mailbox_[i].store(patch[i], std::memory_order_relaxed);
+        fadeMailbox_.store(fadeMs, std::memory_order_relaxed);
+        slotMailbox_.store(slot, std::memory_order_relaxed);
+        routeFadeMailbox_.store(routeFadeMs, std::memory_order_relaxed);
+        fadeChangedRoutesMailbox_.store(fadeChangedRoutes, std::memory_order_relaxed);
         sequence_.fetch_add(1);
+    }
+
+    void program(const std::array<float, fizr::ScenePacketSize>& values) noexcept {
+        programVersion_.fetch_add(1);
+        for (int i = 0; i < fizr::ScenePacketSize; ++i) {
+            programMailbox_[i].store(values[i], std::memory_order_relaxed);
+        }
+        programVersion_.fetch_add(1);
+    }
+
+    void clip(int slot, const fizr::ClipPacket& data) noexcept {
+        auto& packet = clipMailbox_[slot];
+        packet.version.fetch_add(1);
+        const int fields = 2 + static_cast<int>(data[1]) * 3;
+        for (int i = 0; i < fields; ++i) packet.values[i].store(data[i], std::memory_order_relaxed);
+        packet.version.fetch_add(1);
+    }
+
+    void restartClip() noexcept { restartClip_.store(true); }
+    int clipTick() const noexcept { return clipTick_.load(std::memory_order_relaxed); }
+
+    void sequence(bool enabled) noexcept {
+        const unsigned previous = transport_.load(std::memory_order_relaxed);
+        const unsigned command = (previous & ~1u) + 2u + (enabled ? 1u : 0u);
+        transport_.store(command);
+    }
+
+    int readScene(fizr::Patch& patch, int expectedSlot) const noexcept {
+        const unsigned before = sceneVersion_.load();
+        if ((before & 1u) != 0) return -1;
+        const int step = sceneStep_.load(std::memory_order_relaxed);
+        if (step == NoScene || sceneTransport_.load(std::memory_order_relaxed) != transport_.load()) return NoScene;
+        if (expectedSlot >= 0) {
+            if (step != LiveClip || sceneClipSlot_.load(std::memory_order_relaxed) != expectedSlot
+                    || scenePatchVersion_.load(std::memory_order_relaxed) != sequence_.load()) return NoScene;
+        } else if (step == LiveClip) return NoScene;
+        for (int i = 0; i < fizr::Parameters; ++i) patch[i] = sceneControls_[i].load(std::memory_order_relaxed);
+        std::atomic_thread_fence(std::memory_order_acquire);
+        return sceneVersion_.load() == before ? step : -1;
     }
 
     void run(bool run) noexcept { running_.store(run); }
@@ -87,6 +143,18 @@ public:
         for (int i = 0; i < fizr::Readout; ++i) values[i] = readout_[i].load(std::memory_order_relaxed);
     }
 
+    void captureAudio(bool enabled) noexcept { capture_.enable(enabled); }
+    int captureDrops() const noexcept { return capture_.drops(); }
+    bool readCapture(fizr::CaptureQueue::Block& block) noexcept { return capture_.read(block); }
+
+    void captureAnalysis(bool enabled) noexcept { analysis_.enable(enabled); }
+
+    template <class Consumer>
+    int readAnalysis(Consumer consume) noexcept { return analysis_.read(consume); }
+
+    void captureWires(bool enable) noexcept { showWires_.store(enable, std::memory_order_relaxed); }
+    bool readWires(fizr::ScopeFrame& values) const noexcept { return wireScope_.read(values); }
+
 private:
     static aaudio_data_callback_result_t dataCallback(AAudioStream*, void* user, void* data, int frames) noexcept {
         static_cast<Audio*>(user)->render(static_cast<float*>(data), frames);
@@ -97,18 +165,113 @@ private:
         static_cast<Audio*>(user)->error_.store(error, std::memory_order_relaxed);
     }
 
+    void readProgram() noexcept {
+        const int before = programVersion_.load();
+        if (before == appliedProgram_ || (before & 1) != 0) return;
+        fizr::SceneProgram program;
+        const float rate = programMailbox_[0].load(std::memory_order_relaxed);
+        const float length = programMailbox_[1].load(std::memory_order_relaxed);
+        if (!std::isfinite(rate) || !std::isfinite(length)) return;
+        program.hertz = std::clamp(rate, fizr::MinSceneHz, fizr::MaxSceneHz);
+        program.length = static_cast<int>(std::clamp(length, 0.f, static_cast<float>(fizr::SceneSteps)));
+        int field = 2;
+        for (int step = 0; step < program.length; ++step) {
+            const float glide = programMailbox_[field++].load(std::memory_order_relaxed);
+            program.steps[step].fadeMs = std::isfinite(glide) ? static_cast<int>(std::clamp(glide, 0.f, 10000.f)) : 0;
+            const float slot = programMailbox_[field++].load(std::memory_order_relaxed);
+            program.steps[step].slot = std::isfinite(slot)
+                ? static_cast<int>(std::clamp(slot, -1.f, static_cast<float>(fizr::SceneSlots - 1))) : -1;
+            for (float& value : program.steps[step].patch) {
+                value = programMailbox_[field++].load(std::memory_order_relaxed);
+            }
+        }
+        std::atomic_thread_fence(std::memory_order_acquire);
+        if (programVersion_.load() == before) {
+            player_.setProgram(program);
+            appliedProgram_ = before;
+        }
+    }
+
+    void readClips() noexcept {
+        for (int slot = 0; slot < fizr::SceneSlots; ++slot) {
+            const auto& mailbox = clipMailbox_[slot];
+            const unsigned before = mailbox.version.load();
+            if ((before & 1u) != 0u || before == clips_[slot].version()) continue;
+            fizr::ClipPacket data;
+            data[0] = mailbox.values[0].load(std::memory_order_relaxed);
+            data[1] = mailbox.values[1].load(std::memory_order_relaxed);
+            const int fields = 2 + static_cast<int>(data[1]) * 3;
+            for (int i = 2; i < fields; ++i) data[i] = mailbox.values[i].load(std::memory_order_relaxed);
+            std::atomic_thread_fence(std::memory_order_acquire);
+            if (mailbox.version.load() == before) clips_[slot].load(data, before);
+        }
+    }
+
+    void publishScene(int step, int clipSlot) noexcept {
+        sceneVersion_.fetch_add(1);
+        sceneStep_.store(step, std::memory_order_relaxed);
+        sceneTransport_.store(appliedTransport_, std::memory_order_relaxed);
+        sceneClipSlot_.store(clipSlot, std::memory_order_relaxed);
+        scenePatchVersion_.store(applied_, std::memory_order_relaxed);
+        for (int i = 0; i < fizr::Parameters; ++i) {
+            sceneControls_[i].store(engine_.controls()[i], std::memory_order_relaxed);
+        }
+        sceneVersion_.fetch_add(1);
+    }
+
     void render(float* data, int frames) noexcept {
+        const bool captureAudio = capture_.enabled();
+        timespec stamp{};
+        if (captureAudio) clock_gettime(CLOCK_MONOTONIC, &stamp);
+        const unsigned transport = transport_.load();
         const int before = sequence_.load();
+        bool patchUpdated = false, justOutput = false;
         if (before != applied_ && (before & 1) == 0) {
             fizr::Patch values{};
             for (int i = 0; i < fizr::Parameters; ++i) values[i] = mailbox_[i].load(std::memory_order_relaxed);
+            const int fade = fadeMailbox_.load(std::memory_order_relaxed);
+            const int slot = slotMailbox_.load(std::memory_order_relaxed);
+            const int routeFade = routeFadeMailbox_.load(std::memory_order_relaxed);
+            const bool fadeChangedRoutes = fadeChangedRoutesMailbox_.load(std::memory_order_relaxed);
             std::atomic_thread_fence(std::memory_order_acquire);
             if (sequence_.load() == before) {
-                engine_.setPatch(values);
+                justOutput = applied_ >= 0 && slot == workingSlot_;
+                for (int i = 0; i < fizr::Parameters && justOutput; ++i) {
+                    if (i != fizr::Level && values[i] != workingPatch_[i]) justOutput = false;
+                }
+                workingPatch_ = values;
+                workingFadeMs_ = fade;
+                workingSlot_ = slot;
+                workingRouteFadeMs_ = routeFade;
+                workingFadeChangedRoutes_ = fadeChangedRoutes;
+                patchUpdated = true;
                 applied_ = before;
             }
         }
         const bool running = running_.load();
+        readProgram();
+        readClips();
+        if (transport != appliedTransport_) {
+            player_.rewind();
+            appliedTransport_ = transport;
+        }
+        const bool sequencing = running && (transport & 1u) != 0 && player_.ready();
+        if (!sequencing && (patchUpdated || wasSequencing_)) {
+            if (running && workingFadeMs_ >= 0) {
+                engine_.setOutput(workingPatch_[fizr::Level]);
+                const int frames = static_cast<int>((static_cast<int64_t>(workingFadeMs_) * rate_ + 500) / 1000);
+                engine_.recall(workingPatch_, frames, workingSlot_);
+            } else if (running && justOutput && !wasSequencing_) {
+                engine_.setOutput(workingPatch_[fizr::Level]);
+            } else {
+                const int routeFadeFrames = running && wasRunning_ && patchUpdated && workingRouteFadeMs_ >= 0
+                    ? workingRouteFadeMs_ * rate_ / 1000 : -1;
+                engine_.setPatch(workingPatch_, workingSlot_, routeFadeFrames, workingFadeChangedRoutes_);
+            }
+        } else if (sequencing && patchUpdated && !wasSequencing_) {
+            engine_.setPatch(workingPatch_, workingSlot_);
+        }
+        if (restartClip_.exchange(false)) engine_.restartClip();
         if (clear_.exchange(false)) {
             engine_.resetSignal();
             wasRunning_ = false;
@@ -117,18 +280,58 @@ private:
         wasRunning_ = running;
         engine_.strike(strikes_.exchange(0), false);
         engine_.strike(fractures_.exchange(0), true);
-        engine_.render(data, frames, running);
+        const bool capture = running && showWires_.load(std::memory_order_relaxed);
+        if (capturingWires_ != capture) {
+            wireScope_.reset();
+            capturingWires_ = capture;
+        }
+        auto* scope = capture ? &wireScope_ : nullptr;
+        if (sequencing) {
+            player_.render(engine_, data, frames, workingPatch_[fizr::Level], scope);
+            publishScene(player_.step(), -1);
+        } else {
+            engine_.render(data, frames, running, scope);
+            const int clipSlot = engine_.playingClipSlot();
+            if (running && clipSlot >= 0) publishScene(LiveClip, clipSlot);
+            else sceneStep_.store(NoScene, std::memory_order_relaxed);
+        }
+        wasSequencing_ = sequencing;
+        if (captureAudio) capture_.write(data, frames, rate_, stamp.tv_sec * 1000000LL + stamp.tv_nsec / 1000);
+        analysis_.write(data, frames);
+        clipTick_.store(engine_.clipTick(), std::memory_order_relaxed);
         const auto current = engine_.readout();
         for (int i = 0; i < fizr::Readout; ++i) readout_[i].store(current[i], std::memory_order_relaxed);
     }
 
-    fizr::Engine engine_;
+    struct ClipMailbox {
+        std::atomic<unsigned> version{0};
+        std::array<std::atomic<float>, fizr::ClipPacketSize> values{};
+    };
+    std::array<ClipMailbox, fizr::SceneSlots> clipMailbox_{};
+    fizr::ClipBank clips_{};
+    std::atomic<bool> restartClip_{false};
+    std::atomic<int> clipTick_{0}, slotMailbox_{-1};
+
+    fizr::CaptureQueue capture_;
+    fizr::AnalysisTap analysis_;
+    fizr::SceneMixer engine_;
+    fizr::ScenePlayer player_;
+    fizr::Patch workingPatch_{};
+    fizr::WireScope wireScope_;
     AAudioStream* stream_ = nullptr;
     int rate_ = 0, applied_ = -1;
-    bool wasRunning_ = false;
-    std::atomic<bool> running_{false}, clear_{false};
+    bool wasRunning_ = false, capturingWires_ = false, wasSequencing_ = false;
+    int appliedProgram_ = 0, workingFadeMs_ = -1, workingSlot_ = -1, workingRouteFadeMs_ = -1;
+    unsigned appliedTransport_ = 0;
+    std::atomic<unsigned> transport_{0}, sceneVersion_{0}, sceneTransport_{0};
+    std::atomic<int> programVersion_{0}, sceneStep_{NoScene}, sceneClipSlot_{-1}, scenePatchVersion_{-1};
+    std::array<std::atomic<float>, fizr::ScenePacketSize> programMailbox_{};
+    std::array<std::atomic<float>, fizr::Parameters> sceneControls_{};
+    std::atomic<bool> running_{false}, clear_{false}, showWires_{false};
     std::atomic<unsigned> strikes_{0}, fractures_{0};
-    std::atomic<int> sequence_{0}, error_{0};
+    bool workingFadeChangedRoutes_ = false;
+    std::atomic<bool> fadeChangedRoutesMailbox_{false};
+    std::atomic<int> sequence_{0}, fadeMailbox_{-1}, routeFadeMailbox_{-1}, error_{0};
     std::array<std::atomic<float>, fizr::Parameters> mailbox_{};
     std::array<std::atomic<float>, fizr::Readout> readout_{};
 };
@@ -153,15 +356,100 @@ extern "C" JNIEXPORT void JNICALL JNI_NAME(clear)(JNIEnv*, jclass, jlong handle)
 extern "C" JNIEXPORT jint JNICALL JNI_NAME(rate)(JNIEnv*, jclass, jlong handle) { return from(handle)->rate(); }
 extern "C" JNIEXPORT jint JNICALL JNI_NAME(xruns)(JNIEnv*, jclass, jlong handle) { return from(handle)->xruns(); }
 extern "C" JNIEXPORT jint JNICALL JNI_NAME(error)(JNIEnv*, jclass, jlong handle) { return from(handle)->error(); }
-extern "C" JNIEXPORT void JNICALL JNI_NAME(patch)(JNIEnv* env, jclass, jlong handle, jfloatArray input) {
+extern "C" JNIEXPORT void JNICALL JNI_NAME(patch)(JNIEnv* env, jclass, jlong handle, jfloatArray input, jint fadeMs, jint slot, jint routeFadeMs, jboolean fadeChangedRoutes) {
     if (input == nullptr || env->GetArrayLength(input) != fizr::Parameters) return;
     fizr::Patch patch{};
     env->GetFloatArrayRegion(input, 0, fizr::Parameters, patch.data());
-    if (!env->ExceptionCheck()) from(handle)->patch(patch);
+    if (!env->ExceptionCheck()) from(handle)->patch(patch, std::clamp(static_cast<int>(fadeMs), -1, 10000),
+            std::clamp(static_cast<int>(slot), -1, fizr::SceneSlots - 1),
+            std::clamp(static_cast<int>(routeFadeMs), -1, 1000), fadeChangedRoutes);
 }
+extern "C" JNIEXPORT void JNICALL JNI_NAME(clip)(JNIEnv* env, jclass, jlong handle, jint slot, jfloatArray input) {
+    if (slot < 0 || slot >= fizr::SceneSlots || input == nullptr || env->GetArrayLength(input) != fizr::ClipPacketSize) return;
+    fizr::ClipPacket packet;
+    env->GetFloatArrayRegion(input, 0, 2, packet.data());
+    if (env->ExceptionCheck() || !std::isfinite(packet[0]) || !std::isfinite(packet[1])) return;
+    packet[0] = std::clamp(packet[0], 250.f, 30000.f);
+    packet[1] = std::clamp(packet[1], 0.f, static_cast<float>(fizr::ClipPoints));
+    const int count = static_cast<int>(packet[1]);
+    env->GetFloatArrayRegion(input, 2, count * 3, packet.data() + 2);
+    if (env->ExceptionCheck()) return;
+    int param = -1, tick = -1;
+    for (int i = 0; i < count; ++i) {
+        const int offset = 2 + 3 * i;
+        const float nextParam = packet[offset], nextTick = packet[offset + 1];
+        if (!std::isfinite(nextParam) || nextParam < 0.f || nextParam >= fizr::Parameters
+                || nextParam == fizr::Level || nextParam < param || !std::isfinite(nextTick)
+                || nextTick < 0.f || nextTick >= fizr::ClipTicks || !std::isfinite(packet[offset + 2])
+                || std::floor(nextParam) != nextParam || std::floor(nextTick) != nextTick
+                || (nextParam == param && nextTick <= tick)) return;
+        param = static_cast<int>(nextParam);
+        tick = static_cast<int>(nextTick);
+    }
+    from(handle)->clip(slot, packet);
+}
+extern "C" JNIEXPORT void JNICALL JNI_NAME(restartClip)(JNIEnv*, jclass, jlong handle) { from(handle)->restartClip(); }
+extern "C" JNIEXPORT jint JNICALL JNI_NAME(clipTick)(JNIEnv*, jclass, jlong handle) { return from(handle)->clipTick(); }
+extern "C" JNIEXPORT void JNICALL JNI_NAME(program)(JNIEnv* env, jclass, jlong handle, jfloatArray input) {
+    if (input == nullptr || env->GetArrayLength(input) != fizr::ScenePacketSize) return;
+    std::array<float, fizr::ScenePacketSize> packet;
+    env->GetFloatArrayRegion(input, 0, fizr::ScenePacketSize, packet.data());
+    if (!env->ExceptionCheck()) from(handle)->program(packet);
+}
+extern "C" JNIEXPORT void JNICALL JNI_NAME(sequence)(JNIEnv*, jclass, jlong handle, jboolean enabled) {
+    from(handle)->sequence(enabled);
+}
+extern "C" JNIEXPORT jint JNICALL JNI_NAME(readScene)(JNIEnv* env, jclass, jlong handle, jfloatArray output, jint expectedSlot) {
+    if (output == nullptr || env->GetArrayLength(output) != fizr::Parameters) return -1;
+    fizr::Patch patch;
+    const int step = from(handle)->readScene(patch, expectedSlot);
+    if (step != NoScene) env->SetFloatArrayRegion(output, 0, fizr::Parameters, patch.data());
+    return step;
+}
+
 extern "C" JNIEXPORT void JNICALL JNI_NAME(meter)(JNIEnv* env, jclass, jlong handle, jfloatArray output) {
     if (output == nullptr || env->GetArrayLength(output) != fizr::Readout) return;
     std::array<float, fizr::Readout> meter{};
     from(handle)->meter(meter);
     env->SetFloatArrayRegion(output, 0, fizr::Readout, meter.data());
+}
+
+extern "C" JNIEXPORT void JNICALL JNI_NAME(captureWires)(JNIEnv*, jclass, jlong handle, jboolean enabled) {
+    from(handle)->captureWires(enabled);
+}
+extern "C" JNIEXPORT void JNICALL JNI_NAME(readWires)(JNIEnv* env, jclass, jlong handle, jfloatArray output) {
+    if (output == nullptr || env->GetArrayLength(output) != fizr::Routes * fizr::ScopeSamples) return;
+    fizr::ScopeFrame frame;
+    if (from(handle)->readWires(frame)) {
+        env->SetFloatArrayRegion(output, 0, static_cast<jsize>(frame.size()), frame.data());
+    }
+}
+
+extern "C" JNIEXPORT void JNICALL JNI_NAME(captureAnalysis)(JNIEnv*, jclass, jlong handle, jboolean enabled) {
+    from(handle)->captureAnalysis(enabled);
+}
+
+extern "C" JNIEXPORT jint JNICALL JNI_NAME(readAnalysis)(JNIEnv* env, jclass, jlong handle, jfloatArray output) {
+    if (output == nullptr || env->GetArrayLength(output) < fizr::AnalysisTap::MaxFrames * 2) return 0;
+    return from(handle)->readAnalysis([&](const float* stereo, int frames) {
+        env->SetFloatArrayRegion(output, 0, frames * 2, stereo);
+    });
+}
+
+extern "C" JNIEXPORT void JNICALL JNI_NAME(captureAudio)(JNIEnv*, jclass, jlong handle, jboolean enabled) {
+    from(handle)->captureAudio(enabled);
+}
+extern "C" JNIEXPORT jint JNICALL JNI_NAME(captureDrops)(JNIEnv*, jclass, jlong handle) {
+    return from(handle)->captureDrops();
+}
+extern "C" JNIEXPORT jint JNICALL JNI_NAME(readCapture)(JNIEnv* env, jclass, jlong handle,
+                                                       jshortArray output, jlongArray metadata) {
+    if (output == nullptr || env->GetArrayLength(output) < fizr::CaptureQueue::BlockFrames * 2
+            || metadata == nullptr || env->GetArrayLength(metadata) < 2) return 0;
+    fizr::CaptureQueue::Block block;
+    if (!from(handle)->readCapture(block)) return 0;
+    const jlong info[] = {block.timeUs, block.rate};
+    env->SetShortArrayRegion(output, 0, block.frames * 2, block.samples.data());
+    env->SetLongArrayRegion(metadata, 0, 2, info);
+    return block.frames;
 }

@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Scenes, sequence, and clips · s3g FIZR manual</title>
+    <meta name="description" content="Recall scenes, arrange a sequence in Hz, and record looping control clips.">
+    <link rel="stylesheet" href="assets/styles.css">
+    <script src="assets/lightbox.js" defer></script>
+  </head>
+  <body>
+    <a class="skip" href="#content">Skip to content</a>
+    <header class="site-header">
+      <a class="brand" href="index.html">s3g FIZR <span>MANUAL</span></a>
+      <nav class="top-nav" aria-label="Manual chapters">
+        <a href="index.html">Start</a>
+        <a href="interface.html">Interface</a>
+        <a href="matrix.html">Matrix</a>
+        <a href="nodes.html">Nodes</a>
+        <a href="mix.html">Mix</a>
+        <a href="scenes.html" aria-current="page">Scenes</a>
+        <a href="projects.html">Projects</a>
+        <a href="https://github.com/s3g/s3g-fizr">GitHub</a>
+      </nav>
+    </header>
+    <div class="page-shell">
+      <main class="content" id="content">
+        <h1>Scenes, sequence, and clips</h1>
+        <p class="lead">Save a patch into one of eight scene slots, record its control movements, and use the sequencer to cut or fade between the results.</p>
+
+        <h2 id="live-scenes">Live scenes</h2>
+        <p>Open <strong>SCENES → LIVE</strong>. Select an empty slot and tap <strong>SAVE</strong>. Tap a saved slot to recall it, and use <strong>UPDATE</strong> to store an edit to that scene. <strong>DUPLICATE</strong> copies the selected scene and its clip to the first free slot.</p>
+        <p>Set <strong>RECALL FADE</strong> for switches between live scenes. A scene stores the patch and pan settings. During recall, the current <strong>OUTPUT</strong> setting controls the final mix.</p>
+
+        <h2 id="sequence">Scene sequence</h2>
+        <figure class="screen">
+          <a class="figure-link" href="images/sequence.webp">
+            <img src="images/sequence.webp" width="1240" height="1080" alt="The sequence page shows the step grid, scene assignment, rate, and loop fade." loading="lazy" decoding="async">
+          </a>
+          <figcaption>Assign a saved scene to each step and set the fade into it.</figcaption>
+        </figure>
+        <ol>
+          <li>Open <strong>SCENES → SEQ</strong> and tap <strong>ADD STEP</strong>. Use the <strong>SCENE</strong> row to choose the sound for that step.</li>
+          <li>Add more steps and choose their scenes. A loop can hold up to 16 steps. Repeating a scene on consecutive steps lets its feedback and clip continue.</li>
+          <li>Set <strong>STEP RATE</strong> and the <strong>CROSSFADE</strong> into each step. Step 1 shows <strong>LOOP XFADE</strong>, which controls the return from the final step to the first.</li>
+          <li>Tap <strong>PLAY SEQ</strong>. Use <strong>STOP SEQ</strong> to go back to the working patch while audio continues.</li>
+        </ol>
+        <p>Step rate is in Hz. At 2 Hz, a new step starts every 500 ms. Set the fade to 0 ms for a cut with a brief de-click. Fades can last up to two step periods. The readout shows <strong>CAP</strong> when it reduces a longer requested fade to that limit.</p>
+        <p>Up to three independent feedback networks can sound during overlaps. The upper patch shows the incoming scene as the previous one tails away. Edit master output or the step rate while the sequence runs. Editing the sounding patch ends the sequence and carries the edit forward.</p>
+
+        <h2 id="control-clips">Control clips</h2>
+        <figure class="screen">
+          <a class="figure-link" href="images/clips.webp">
+            <img src="images/clips.webp" width="1240" height="1080" alt="Live scene page showing scene slots, Recall Fade, Clip Length, Rec Clip, Clip On, and Clear Clip." loading="lazy" decoding="async">
+          </a>
+          <figcaption>Each saved scene can hold a looping control clip.</figcaption>
+        </figure>
+        <ol>
+          <li>Choose a saved scene under <strong>LIVE</strong>. Set <strong>CLIP LENGTH</strong> from 0.25 to 30 seconds.</li>
+          <li>Tap <strong>REC CLIP</strong> and move a control. You can paint or trim the matrix, adjust node settings and motion, or move stereo pan. The footer shows the clip’s position.</li>
+          <li>Tap <strong>STOP REC</strong> to keep the take. Use <strong>CLIP ON / OFF</strong> to enable or mute it, and <strong>CLEAR CLIP</strong> to erase the selected scene’s control movements.</li>
+        </ol>
+        <p>A new gesture on a recorded control replaces that control’s previous movement. Other controls keep their recordings. Press <kbd>Select</kbd> during recording to undo one gesture at a time, back to the first edit of the take. Use <kbd>A</kbd> to activate lower-panel controls while recording.</p>
+        <p>The controls and matrix show the recorded movements during playback. Each sounding scene runs its own clip during a crossfade.</p>
+        <nav class="chapter-nav" aria-label="Adjacent chapters">
+          <a href="mix.html" rel="prev">← Mix</a>
+          <a href="projects.html" rel="next">Projects →</a>
+        </nav>
+      </main>
+      <nav class="toc" aria-label="On this page">
+        <h2>On this page</h2>
+        <ul>
+          <li><a href="#live-scenes">Live scenes</a></li>
+          <li><a href="#sequence">Scene sequence</a></li>
+          <li><a href="#control-clips">Control clips</a></li>
+        </ul>
+      </nav>
+    </div>
+    <dialog class="lightbox" aria-label="Enlarged manual figure">
+      <form method="dialog"><button type="submit" autofocus>Close image</button></form>
+      <img alt="">
+    </dialog>
+  </body>
+</html>

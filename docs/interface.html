@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Screens and controls · s3g FIZR manual</title>
+    <meta name="description" content="The AYN Thor control diagram, display layout, and controller focus for s3g FIZR.">
+    <link rel="stylesheet" href="assets/styles.css">
+    <script src="assets/lightbox.js" defer></script>
+  </head>
+  <body>
+    <a class="skip" href="#content">Skip to content</a>
+    <header class="site-header">
+      <a class="brand" href="index.html">s3g FIZR <span>MANUAL</span></a>
+      <nav class="top-nav" aria-label="Manual chapters">
+        <a href="index.html">Start</a>
+        <a href="interface.html" aria-current="page">Interface</a>
+        <a href="matrix.html">Matrix</a>
+        <a href="nodes.html">Nodes</a>
+        <a href="mix.html">Mix</a>
+        <a href="scenes.html">Scenes</a>
+        <a href="projects.html">Projects</a>
+        <a href="https://github.com/s3g/s3g-fizr">GitHub</a>
+      </nav>
+    </header>
+    <div class="page-shell">
+      <main class="content" id="content">
+        <h1>Screens and controls</h1>
+        <p class="lead">Patch the feedback network on the upper screen. Use the lower screen to select a node, shape the sound, and control playback.</p>
+
+        <h2 id="thor-controls">Thor controls</h2>
+        <figure class="diagram">
+          <a class="figure-link" href="assets/diagrams/thor-controls.svg">
+            <img src="assets/diagrams/thor-controls.svg" width="1200" height="1194" alt="AYN Thor diagram numbered from the two screens and sticks to the shoulder controls." loading="lazy" decoding="async">
+          </a>
+          <figcaption>The numbers match the table below. The shoulder view follows your left and right as you hold the Thor.</figcaption>
+        </figure>
+        <div class="table-scroll">
+        <table>
+          <thead><tr><th scope="col">No.</th><th scope="col">Control</th><th scope="col">Action</th></tr></thead>
+          <tbody>
+            <tr><td>1</td><th scope="row">Upper screen</th><td>Patch in Grid or Wires. The right side holds the XY pad, pan ring, or final-mix analysis.</td></tr>
+            <tr><td>2</td><th scope="row">Lower screen</th><td>Open a page, adjust values, and reach the footer actions.</td></tr>
+            <tr><td>3</td><th scope="row">Left stick</th><td>Move up or down to trim the selected route’s gain or modulation. FIZR intercepts the left-stick click.</td></tr>
+            <tr><td>4</td><th scope="row">D-pad</th><td>Select a route in matrix focus or move between controls in panel focus.</td></tr>
+            <tr><td>5</td><th scope="row">Select</th><td>Activate the focused panel control. During <strong>REC CLIP</strong>, undo one gesture.</td></tr>
+            <tr><td>6</td><th scope="row">A, B, X, Y</th><td>Paint, paint with inverted gain, erase, or switch between gain and modulation. In panel focus, A activates the focused control.</td></tr>
+            <tr><td>7</td><th scope="row">Right stick</th><td>Move the XY pad. Press to zero both axes in Brush or Route mode.</td></tr>
+            <tr><td>8</td><th scope="row">Start</th><td>Run or pause the feedback network.</td></tr>
+            <tr><td>9</td><th scope="row">L1 / L2</th><td>Strike the selected node / toggle the spectrogram and stereo meters.</td></tr>
+            <tr><td>10</td><th scope="row">R1 / R2</th><td>Fracture the selected node / switch between matrix and panel focus.</td></tr>
+          </tbody>
+        </table>
+        </div>
+
+        <h2 id="controller-focus">Controller focus</h2>
+        <p>Press <kbd>R2</kbd> to move the D-pad between the upper patch and lower controls. A touch on the matrix, a cable, or the XY pad returns focus to the matrix.</p>
+        <p>In panel focus, use the D-pad to highlight a control and press <kbd>A</kbd> or <kbd>Select</kbd>. On a slider, press again to leave value adjustment. During clip recording, use <kbd>A</kbd> for the panel and <kbd>Select</kbd> for undo.</p>
+        <p>In matrix focus, hold <kbd>A</kbd>, <kbd>B</kbd>, or <kbd>X</kbd> while moving the D-pad to paint or erase a series of routes.</p>
+
+        <h2 id="pages">Lower panel</h2>
+        <dl class="section-links">
+          <div><dt><a href="matrix.html">PATCH</a></dt><dd>Grid and Wires views, gain, route modulation, brush values, and Route Fade.</dd></div>
+          <div><dt><a href="nodes.html">NODE</a></dt><dd>Engine type, monitoring level, drive, tuning, and color.</dd></div>
+          <div><dt><a href="matrix.html#motion">MOTION</a></dt><dd>Shape, response, rate, and depth for moving the matrix.</dd></div>
+          <div><dt><a href="mix.html">MIX / METERS</a></dt><dd>Regeneration, stereo position, and node and output levels.</dd></div>
+          <div><dt><a href="scenes.html">SCENES</a></dt><dd>Save a patch, record its movements, and arrange scene playback.</dd></div>
+          <div><dt><a href="projects.html">PROJECT</a></dt><dd>Open and save projects, record a take, and copy out files.</dd></div>
+        </dl>
+        <p>The footer gives you <strong>RUN</strong>, <strong>STRIKE</strong>, <strong>FRACTURE</strong>, <strong>PANIC</strong>, <strong>ANALYSIS</strong>, and <strong>CAPTURE</strong> from every page. During a take, <strong>CAPTURE</strong> becomes <strong>STOP TAKE</strong>.</p>
+        <nav class="chapter-nav" aria-label="Adjacent chapters">
+          <a href="index.html" rel="prev">← Start</a>
+          <a href="matrix.html" rel="next">Matrix →</a>
+        </nav>
+      </main>
+      <nav class="toc" aria-label="On this page">
+        <h2>On this page</h2>
+        <ul>
+          <li><a href="#thor-controls">Thor controls</a></li>
+          <li><a href="#controller-focus">Controller focus</a></li>
+          <li><a href="#pages">Lower panel</a></li>
+        </ul>
+      </nav>
+    </div>
+    <dialog class="lightbox" aria-label="Enlarged manual figure">
+      <form method="dialog"><button type="submit" autofocus>Close image</button></form>
+      <img alt="">
+    </dialog>
+  </body>
+</html>

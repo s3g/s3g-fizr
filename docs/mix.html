@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Mix and analysis · s3g FIZR manual</title>
+    <meta name="description" content="Set regeneration, pan the nodes, and use the stereo meters and spectrogram.">
+    <link rel="stylesheet" href="assets/styles.css">
+    <script src="assets/lightbox.js" defer></script>
+  </head>
+  <body>
+    <a class="skip" href="#content">Skip to content</a>
+    <header class="site-header">
+      <a class="brand" href="index.html">s3g FIZR <span>MANUAL</span></a>
+      <nav class="top-nav" aria-label="Manual chapters">
+        <a href="index.html">Start</a>
+        <a href="interface.html">Interface</a>
+        <a href="matrix.html">Matrix</a>
+        <a href="nodes.html">Nodes</a>
+        <a href="mix.html" aria-current="page">Mix</a>
+        <a href="scenes.html">Scenes</a>
+        <a href="projects.html">Projects</a>
+        <a href="https://github.com/s3g/s3g-fizr">GitHub</a>
+      </nav>
+    </header>
+    <div class="page-shell">
+      <main class="content" id="content">
+        <h1>Mix and analysis</h1>
+        <p class="lead">Set how much feedback circulates, place the nodes in stereo, and follow the sound on the meters or spectrogram.</p>
+
+        <h2 id="signal-flow">Signal flow</h2>
+        <p>The matrix feeds each node from the other nodes’ returns. <strong>REGEN</strong> scales that recirculation across the instrument. The node engines process those returns, and the <strong>NODE LEVEL</strong> controls set how much of each signal reaches the stereo mix. <strong>OUTPUT</strong> sets the mix level before the final limiter.</p>
+        <p>Set <strong>OUTPUT</strong> low when trying a new patch. Use <strong>REGEN</strong> to change how readily a loop sustains, and use <strong>OUTPUT</strong> to change how loudly you hear it. <strong>PANIC</strong> stops playback and clears the feedback memory.</p>
+
+        <h2 id="stereo-ring">Stereo ring</h2>
+        <figure class="screen">
+          <a class="figure-link" href="images/pan.webp">
+            <img src="images/pan.webp" width="1920" height="1080" alt="The stereo ring on the right shows eight numbered nodes placed around a circle." loading="lazy" decoding="async">
+          </a>
+          <figcaption>In Ring mode each node’s horizontal position sets its pan.</figcaption>
+        </figure>
+        <p>Open <strong>MIX → PAN</strong> and select <strong>RING</strong>. Drag between nodes to turn the entire ring, or use the lower <strong>ROTATION</strong> slider. To exchange two nodes, drag one onto the other or tap them in order. The node positions stay 45° apart.</p>
+        <p><strong>LINEAR</strong> recalls the fixed left-to-right spread. <strong>RESET RING</strong> resets rotation and returns the nodes to their original order. Projects and scenes store the pan mode, rotation, and node order.</p>
+
+        <h2 id="analysis">Meters and spectrogram</h2>
+        <figure class="screen">
+          <a class="figure-link" href="images/analysis.webp">
+            <img src="images/analysis.webp" width="1920" height="1080" alt="The grid plays a Shift patch while a cool-to-warm spectrogram and green/yellow/red stereo meters show the output." loading="lazy" decoding="async">
+          </a>
+          <figcaption>The waterfall shows frequency across the screen and time down it.</figcaption>
+        </figure>
+        <p>The lower <strong>METERS</strong> page shows the eight node peak levels and the stereo output in dBFS. Press <kbd>L2</kbd> or tap <strong>ANALYSIS</strong> for the upper-right final-mix view from any page. <strong>SCENES → SEQ</strong> opens that view by default.</p>
+        <p>Low frequencies appear on the left, high frequencies on the right, and new audio scrolls down from the top. Brighter, warmer colors show stronger frequency energy. At 48 kHz the display holds about eight seconds of history. The L/R bars show the peaks of the final mix, with yellow starting at −12 dBFS and red at −3 dBFS.</p>
+        <p>Open Analysis manually to carry the view across pages. Starting <strong>REC CLIP</strong> brings back the XY pad. Press <kbd>L2</kbd> again to monitor the take while it runs.</p>
+        <nav class="chapter-nav" aria-label="Adjacent chapters">
+          <a href="nodes.html" rel="prev">← Nodes</a>
+          <a href="scenes.html" rel="next">Scenes →</a>
+        </nav>
+      </main>
+      <nav class="toc" aria-label="On this page">
+        <h2>On this page</h2>
+        <ul>
+          <li><a href="#signal-flow">Signal flow</a></li>
+          <li><a href="#stereo-ring">Stereo ring</a></li>
+          <li><a href="#analysis">Meters and spectrogram</a></li>
+        </ul>
+      </nav>
+    </div>
+    <dialog class="lightbox" aria-label="Enlarged manual figure">
+      <form method="dialog"><button type="submit" autofocus>Close image</button></form>
+      <img alt="">
+    </dialog>
+  </body>
+</html>

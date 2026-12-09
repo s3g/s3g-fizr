@@ -3,7 +3,9 @@
 #include "s3g/s3g_matrix_flow_shapes.h"
 #include "s3g/s3g_structural_failure.h"
 
+#include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 
@@ -13,20 +15,89 @@ inline constexpr int Nodes = 8, Routes = Nodes * Nodes;
 inline constexpr int MotionOffset = Routes, NodeOffset = Routes * 2, NodeStride = 5;
 inline constexpr int GlobalOffset = NodeOffset + Nodes * NodeStride;
 inline constexpr int Level = GlobalOffset, Regen = Level + 1, Depth = Level + 2, Rate = Level + 3;
-inline constexpr int Shape = Level + 4, Hold = Level + 5, Parameters = Level + 6;
+inline constexpr int Shape = Level + 4, Hold = Level + 5, Response = Level + 6, Fast = Level + 7;
+inline constexpr int PanRotation = Level + 8, PanMode = Level + 9, PanSlot = Level + 10;
+inline constexpr int Parameters = PanSlot + Nodes;
 inline constexpr int MeterOffset = Routes + 1, AudioMeters = MeterOffset + Nodes, Readout = AudioMeters + 2;
 inline constexpr float Tau = 6.28318530718f;
 using Patch = std::array<float, Parameters>;
 
+struct StereoPan { float left, right; };
+
+inline StereoPan nodePan(const Patch& patch, int node) noexcept {
+    if (patch[PanMode] < .5f) {
+        const float right = .22f + .56f * node / (Nodes - 1);
+        return {1.f - right, right};
+    }
+    const float turn = patch[PanRotation] / 360.f + patch[PanSlot + node] / Nodes;
+    const float right = std::clamp(.5f + .5f * std::sin(Tau * turn), 0.f, 1.f);
+    // Match the old center level while keeping power constant across the stereo field.
+    return {std::sqrt(.5f * (1.f - right)), std::sqrt(.5f * right)};
+}
+
 inline float saturate(float input) noexcept { return input / (1.f + std::abs(input)); }
 inline float flush(float input) noexcept { return std::abs(input) < 1.e-17f ? 0.f : input; }
 inline float turn(float phase) noexcept { return phase - std::floor(phase); }
+
+inline constexpr int ScopeSamples = 96;
+using ScopeFrame = std::array<float, Routes * ScopeSamples>;
+
+class WireScope {
+public:
+    void prepare(int rate) noexcept {
+        stride_ = std::max(1, (rate + 12000) / 24000);
+        reset();
+    }
+
+    void reset() noexcept {
+        frames_ = 0;
+        remaining_ = 0;
+        published_.store(0, std::memory_order_release);
+    }
+
+    void capture(const std::array<float, Nodes>& sources, const std::array<float, Routes>& gains) noexcept {
+        if (remaining_ > 0) {
+            --remaining_;
+            return;
+        }
+        remaining_ = stride_ - 1;
+        auto& frame = history_[frames_ % History];
+        for (int route = 0; route < Routes; ++route) {
+            frame[route].store(sources[route % Nodes] * gains[route], std::memory_order_relaxed);
+        }
+        published_.store(++frames_, std::memory_order_release);
+    }
+
+    bool read(ScopeFrame& output) const noexcept {
+        const uint64_t end = published_.load(std::memory_order_acquire);
+        const int count = static_cast<int>(std::min<uint64_t>(end, ScopeSamples));
+        const int padding = ScopeSamples - count;
+        if (padding != 0) output.fill(0.f);
+        for (int i = 0; i < count; ++i) {
+            const auto& frame = history_[(end - count + i) % History];
+            for (int route = 0; route < Routes; ++route) {
+                output[route * ScopeSamples + padding + i] = frame[route].load(std::memory_order_relaxed);
+            }
+        }
+        // Discard a snapshot if the audio thread began overwriting its window during the read.
+        const uint64_t after = published_.load(std::memory_order_acquire);
+        return after >= end && after - end < History - ScopeSamples;
+    }
+
+private:
+    static constexpr unsigned History = 512;
+    std::array<std::array<std::atomic<float>, Routes>, History> history_{};
+    std::atomic<uint64_t> published_{0};
+    uint64_t frames_ = 0;
+    int stride_ = 2, remaining_ = 0;
+};
 
 class Engine {
 public:
     void prepare(int rate) noexcept {
         rate_ = rate;
         smooth_ = 1.f - std::exp(-1.f / (rate * .012f));
+        gateSlew_ = 1.f - std::exp(-1.f / (rate * .002f));
         energySlew_ = 1.f - std::exp(-1.f / (rate * .050f));
         dc_ = std::exp(-Tau * 22.f / rate);
         phase_ = 0;
@@ -35,20 +106,46 @@ public:
         limiter_ = 1;
         resetSignal();
         motionCounter_ = 0;
+        configured_ = false;
     }
 
-    void setPatch(const Patch& patch) noexcept {
-        patch_ = patch;
-        for (int dst = 0; dst < Nodes; ++dst) {
-            const int first = dst * Nodes;
-            float total = 0;
-            for (int src = 0; src < Nodes; ++src) total += std::abs(patch_[first + src]);
-            normalization_[dst] = 1.f / std::max(1.f, total / 1.45f);
-            const auto* controls = patch_.data() + NodeOffset + dst * NodeStride;
-            voices_[dst].configure(controls, rate_);
+    void setPatch(const Patch& patch, int routeFadeFrames = -1, bool fadeChangedRoutes = false) noexcept {
+        if (routeFadeFrames >= 0) {
+            for (int route = 0; route < Routes; ++route) {
+                const bool wasConnected = patch_[route] != 0.f, willConnect = patch[route] != 0.f;
+                const bool changed = patch_[route] != patch[route] || patch_[MotionOffset + route] != patch[MotionOffset + route];
+                if (wasConnected == willConnect && !(fadeChangedRoutes && willConnect && changed)) continue;
+                routeFades_[route] = {routeValue(route, false), routeValue(route, true),
+                    renderFrame_, renderFrame_ + static_cast<uint64_t>(routeFadeFrames)};
+            }
         }
-        updateMotion();
+        applyPatch(patch);
     }
+
+    void startScene(const Patch& patch) noexcept {
+        resetSignal();
+        phase_ = 0;
+        motionCounter_ = 0;
+        limiter_ = 1;
+        configured_ = false;
+        applyPatch(patch);
+        gains_ = wanted_;
+        regeneration_ = targetRegen_;
+        outputLevel_ = masterLevel_;
+        runGain_ = 1;
+        for (auto& voice : voices_) {
+            voice.level = voice.targetLevel;
+            voice.delay = voice.targetDelay;
+        }
+        reseed();
+    }
+
+    void setOutput(float output) noexcept {
+        patch_[Level] = output;
+        masterLevel_ = output * output * 1.2f;
+    }
+
+    const Patch& controls() const noexcept { return patch_; }
 
     void reseed() noexcept { strike(0xffu, false); }
 
@@ -59,13 +156,15 @@ public:
     }
 
     void resetSignal() noexcept {
+        routeFades_.fill({});
+        renderFrame_ = 0;
         returns_.fill(0);
         peak_.fill(0);
         masterPeak_ = runGain_ = leftDc_ = rightDc_ = previousL_ = previousR_ = 0;
         for (int i = 0; i < Nodes; ++i) voices_[i].reset(rate_, i);
     }
 
-    void render(float* output, int frames, bool running) noexcept {
+    void render(float* output, int frames, bool running, WireScope* scope = nullptr) noexcept {
         const float targetRun = running ? 1.f : 0.f;
         for (int frame = 0; frame < frames; ++frame) {
             runGain_ += (targetRun - runGain_) * smooth_;
@@ -73,18 +172,20 @@ public:
                 std::fill_n(output + frame * 2, (frames - frame) * 2, 0.f);
                 return;
             }
+            ++renderFrame_;
             if (--motionCounter_ <= 0) {
                 motionCounter_ = 32;
                 if (patch_[Hold] < .5f) phase_ = turn(phase_ + 32.f * motionHz_ / rate_);
                 updateMotion();
             }
             regeneration_ += (targetRegen_ - regeneration_) * smooth_;
+            const float routeSlew = patch_[Response] == 2.f && patch_[Shape] != 0.f ? gateSlew_ : smooth_;
             float left = 0, right = 0;
             for (int dst = 0; dst < Nodes; ++dst) {
                 float input = 0;
                 for (int src = 0; src < Nodes; ++src) {
                     const int index = dst * Nodes + src;
-                    gains_[index] += (wanted_[index] - gains_[index]) * smooth_;
+                    gains_[index] += (wanted_[index] - gains_[index]) * routeSlew;
                     input += gains_[index] * returns_[src];
                 }
                 auto& voice = voices_[dst];
@@ -92,11 +193,15 @@ public:
                 const float node = voice.process(input * regeneration_ * guard, smooth_, energySlew_);
                 next_[dst] = node;
                 const float heard = node * voice.level * .48f;
-                const float rightWeight = .22f + .56f * dst / (Nodes - 1);
-                left += heard * (1.f - rightWeight);
-                right += heard * rightWeight;
+                auto& pan = pans_[dst];
+                const auto& target = targetPans_[dst];
+                pan.left += (target.left - pan.left) * smooth_;
+                pan.right += (target.right - pan.right) * smooth_;
+                left += heard * pan.left;
+                right += heard * pan.right;
                 peak_[dst] = std::max(std::abs(heard), peak_[dst] * .9997f);
             }
+            if (scope != nullptr) scope->capture(returns_, gains_);
             returns_ = next_;
             const float dcL = left - previousL_ + dc_ * leftDc_;
             const float dcR = right - previousR_ + dc_ * rightDc_;
@@ -134,23 +239,22 @@ private:
         s3g::StructuralFailureModel failure;
         s3g::StructuralFailureParams material;
         uint32_t seed = 1;
-        int rate = 48000, write = 0, valid = 0, kind = 0, notch = 0;
+        int write = 0, valid = 0, kind = 0;
         float level = 0, targetLevel = 0, drive = .5f, tune = 0, tone = .5f;
         float delay = 100, targetDelay = 100, seedEnvelope = 0, seedDecay = .999f;
         float phase = 0, low = 0, envelope = 0, skew = .001f, trail = 0;
         float dcPole = .995f, dcOutput = 0, dcInput = 0;
 
         void reset(int sampleRate, int node) noexcept {
-            rate = sampleRate;
             seed = 0x6247eaf3u ^ (0x9e3779b9u * (node + 1u));
-            failure.prepare(rate, seed);
+            failure.prepare(sampleRate, seed);
             inPhase.fill(0);
             quadrature.fill(0);
             modeX.fill(0);
             modeY.fill(0);
-            write = valid = notch = 0;
+            write = valid = 0;
             phase = low = envelope = trail = seedEnvelope = dcOutput = dcInput = 0;
-            dcPole = std::exp(-Tau * 25.f / rate);
+            dcPole = std::exp(-Tau * 25.f / sampleRate);
         }
 
         void configure(const float* values, int sampleRate) noexcept {
@@ -192,7 +296,6 @@ private:
                 return;
             }
             if (kind == 1) failure.excite(1, true);
-            notch = rate * 25 / 1000;
             modeX[0] += .66f;
             modeX[1] -= .43f;
         }
@@ -263,14 +366,10 @@ private:
 
             low = flush(low + (.085f + .20f * tone) * (source - low));
             const float colored = low + (source - low) * (.27f + 1.11f * tone);
-            float result = saturate(colored * (.87f + 1.57f * drive));
-            if (notch > 0) {
-                const float t = 1.f - notch-- / (rate * .025f);
-                result *= 1.f - .88f * 4.f * t * (1.f - t);
-            }
-            dcOutput = flush(result - dcInput + dcPole * dcOutput);
-            dcInput = result;
-            result = std::clamp(dcOutput, -1.f, 1.f);
+            const float shaped = saturate(colored * (.87f + 1.57f * drive));
+            dcOutput = flush(shaped - dcInput + dcPole * dcOutput);
+            dcInput = shaped;
+            const float result = std::clamp(dcOutput, -1.f, 1.f);
             delayBuffer[write] = result;
             write = (write + 1) & Mask;
             valid = std::min(History, valid + 1);
@@ -279,16 +378,49 @@ private:
         }
     };
 
+    void applyPatch(const Patch& next) noexcept {
+        for (int dst = 0; dst < Nodes; ++dst) {
+            const int node = NodeOffset + dst * NodeStride;
+            targetPans_[dst] = nodePan(next, dst);
+            if (!configured_) pans_[dst] = targetPans_[dst];
+            const auto* values = next.data() + node;
+            if (!configured_ || !std::equal(values, values + NodeStride, patch_.data() + node)) {
+                voices_[dst].configure(values, rate_);
+            }
+        }
+        configured_ = true;
+        patch_ = next;
+        updateMotion();
+    }
+
+    float routeValue(int route, bool modulation) const noexcept {
+        const auto& fade = routeFades_[route];
+        const float target = patch_[(modulation ? MotionOffset : 0) + route];
+        if (renderFrame_ >= fade.end) return target;
+        const float from = modulation ? fade.modulation : fade.gain;
+        const float phase = static_cast<float>(renderFrame_ - fade.start) / (fade.end - fade.start);
+        return from + phase * (target - from);
+    }
+
     void updateMotion() noexcept {
         const int shape = static_cast<int>(patch_[Shape]);
-        motionHz_ = .03125f * std::exp2(8.f * patch_[Rate]);
+        const int response = static_cast<int>(patch_[Response]);
+        motionHz_ = (patch_[Fast] > .5f ? .25f : .03125f) * std::exp2(8.f * patch_[Rate]);
         masterLevel_ = patch_[Level] * patch_[Level] * 1.2f;
         targetRegen_ = .45f + 1.30f * patch_[Regen];
         for (int dst = 0; dst < Nodes; ++dst) {
+            const int first = dst * Nodes;
+            std::array<float, Nodes> bases{};
+            float total = 0;
             for (int src = 0; src < Nodes; ++src) {
-                const int index = dst * Nodes + src;
-                const float base = patch_[index];
-                const float depth = patch_[Depth] * patch_[MotionOffset + index];
+                bases[src] = routeValue(first + src, false);
+                total += std::abs(bases[src]);
+            }
+            const float normalization = 1.f / std::max(1.f, total / 1.45f);
+            for (int src = 0; src < Nodes; ++src) {
+                const int index = first + src;
+                const float base = bases[src];
+                const float depth = patch_[Depth] * routeValue(index, true);
                 float field = 1;
                 if (base != 0 && depth != 0 && shape != 0) {
                     const float offset = static_cast<float>(dst - src) / Nodes;
@@ -301,15 +433,26 @@ private:
                         field = s3g::matrixFlowPulse(turn(phase_ + shift + dst * .125f));
                     }
                 }
-                const float mod = 1.f - std::abs(depth) * (depth >= 0 ? 1.f - field : field);
-                wanted_[index] = base * (shape == 0 ? 1.f : mod) * normalization_[dst];
+                if (response == 1) {
+                    const float floor = shape == 2 ? .10f : .15f;
+                    field = std::clamp((field - floor) / (1.f - floor), 0.f, 1.f);
+                } else if (response == 2) field = field >= .55f ? 1.f : 0.f;
+                const float amount = (response == 1 ? 2.f : 1.f) * std::abs(depth);
+                const float mod = 1.f - amount * (depth >= 0 ? 1.f - field : field);
+                wanted_[index] = base * (shape == 0 ? 1.f : mod) * normalization;
             }
         }
     }
 
     Patch patch_{};
+    bool configured_ = false;
+    float gateSlew_ = .01f;
+    std::array<StereoPan, Nodes> pans_{}, targetPans_{};
     std::array<Voice, Nodes> voices_{};
-    std::array<float, Nodes> normalization_{}, returns_{}, next_{}, peak_{};
+    struct RouteFade { float gain = 0, modulation = 0; uint64_t start = 0, end = 0; };
+    std::array<RouteFade, Routes> routeFades_{};
+    uint64_t renderFrame_ = 0;
+    std::array<float, Nodes> returns_{}, next_{}, peak_{};
     std::array<float, Routes> gains_{}, wanted_{};
     int rate_ = 48000, motionCounter_ = 0;
     float phase_ = 0, motionHz_ = .25f, smooth_ = .001f, energySlew_ = .001f, dc_ = .997f;

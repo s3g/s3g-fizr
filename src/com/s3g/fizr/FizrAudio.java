@@ -1,28 +1,68 @@
 package com.s3g.fizr;
 
 final class FizrAudio implements AutoCloseable {
+    static final int LIVE_CLIP = -2;
     static { System.loadLibrary("fizr"); }
 
     private final float[] controls = new float[FizrState.COUNT];
+    private final float[] sequenceData = new float[FizrScore.PACKED_SIZE];
+    private final float[] clipData = new float[FizrClip.PACKED_SIZE];
     private long handle = create();
 
-    void patch(FizrState patch) {
+    void patch(FizrState patch) { patch(patch, -1); }
+    void patch(FizrState patch, int slot) { recall(patch, -1, slot); }
+
+    void editPatch(FizrState patch, int slot, int routeFadeMs, boolean fadeChangedRoutes) {
+        applyPatch(patch, -1, slot, routeFadeMs, fadeChangedRoutes);
+    }
+
+    void recall(FizrState patch, int milliseconds, int slot) { applyPatch(patch, milliseconds, slot, -1, false); }
+
+    private void applyPatch(FizrState patch, int milliseconds, int slot, int routeFadeMs, boolean fadeChangedRoutes) {
         if (handle == 0) return;
         patch.pack(controls);
-        patch(handle, controls);
+        patch(handle, controls, milliseconds, slot, routeFadeMs, fadeChangedRoutes);
     }
+
+    void clip(int slot, FizrClip clip) {
+        if (handle == 0) return;
+        clip.pack(clipData);
+        clip(handle, slot, clipData);
+    }
+
+    void restartClip() { if (handle != 0) restartClip(handle); }
+    int clipTick() { return handle == 0 ? 0 : clipTick(handle); }
+
+    void program(FizrScore score) {
+        if (handle == 0) return;
+        score.pack(sequenceData);
+        program(handle, sequenceData);
+    }
+
+    void sequence(boolean enabled) { if (handle != 0) sequence(handle, enabled); }
+    int readScene(float[] data) { return readScene(data, -1); }
+    int readScene(float[] data, int slot) { return handle == 0 ? -1 : readScene(handle, data, slot); }
 
     int start() { return handle == 0 ? -1 : start(handle); }
     void stop() { if (handle != 0) stop(handle); }
     void run(boolean enabled) { if (handle != 0) run(handle, enabled); }
     void strike(int node, boolean fracture) { if (handle != 0) strike(handle, 1 << node, fracture); }
+    void reseed() { if (handle != 0) strike(handle, (1 << FizrState.NODES) - 1, false); }
     void clear() { if (handle != 0) clear(handle); }
     void meter(float[] data) { if (handle != 0) meter(handle, data); }
+    void captureWires(boolean enabled) { if (handle != 0) captureWires(handle, enabled); }
+    void captureAnalysis(boolean enabled) { if (handle != 0) captureAnalysis(handle, enabled); }
+    int readAnalysis(float[] data) { return handle == 0 ? 0 : readAnalysis(handle, data); }
+    void readWires(float[] data) { if (handle != 0) readWires(handle, data); }
     int rate() { return handle == 0 ? 0 : rate(handle); }
     int xruns() { return handle == 0 ? 0 : xruns(handle); }
     int error() { return handle == 0 ? 0 : error(handle); }
 
-    @Override public void close() {
+    synchronized void captureAudio(boolean enabled) { if (handle != 0) captureAudio(handle, enabled); }
+    synchronized int captureDrops() { return handle == 0 ? 0 : captureDrops(handle); }
+    synchronized int readCapture(short[] samples, long[] info) { return handle == 0 ? 0 : readCapture(handle, samples, info); }
+
+    @Override public synchronized void close() {
         if (handle != 0) destroy(handle);
         handle = 0;
     }
@@ -32,10 +72,23 @@ final class FizrAudio implements AutoCloseable {
     private static native int start(long handle);
     private static native void stop(long handle);
     private static native void run(long handle, boolean run);
-    private static native void patch(long handle, float[] input);
+    private static native void patch(long handle, float[] input, int milliseconds, int slot, int routeFadeMs, boolean fadeChangedRoutes);
+    private static native void clip(long handle, int slot, float[] input);
+    private static native void restartClip(long handle);
+    private static native int clipTick(long handle);
+    private static native void program(long handle, float[] input);
+    private static native void sequence(long handle, boolean enabled);
+    private static native int readScene(long handle, float[] output, int slot);
     private static native void strike(long handle, int mask, boolean fracture);
     private static native void clear(long handle);
     private static native void meter(long handle, float[] output);
+    private static native void captureWires(long handle, boolean enabled);
+    private static native void readWires(long handle, float[] output);
+    private static native void captureAnalysis(long handle, boolean enabled);
+    private static native int readAnalysis(long handle, float[] output);
+    private static native void captureAudio(long handle, boolean enabled);
+    private static native int captureDrops(long handle);
+    private static native int readCapture(long handle, short[] samples, long[] info);
     private static native int rate(long handle);
     private static native int xruns(long handle);
     private static native int error(long handle);

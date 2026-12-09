@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Node engines · s3g FIZR manual</title>
+    <meta name="description" content="Circuit, Fissure, Shift, and Ring in the s3g FIZR feedback network.">
+    <link rel="stylesheet" href="assets/styles.css">
+    <script src="assets/lightbox.js" defer></script>
+  </head>
+  <body>
+    <a class="skip" href="#content">Skip to content</a>
+    <header class="site-header">
+      <a class="brand" href="index.html">s3g FIZR <span>MANUAL</span></a>
+      <nav class="top-nav" aria-label="Manual chapters">
+        <a href="index.html">Start</a>
+        <a href="interface.html">Interface</a>
+        <a href="matrix.html">Matrix</a>
+        <a href="nodes.html" aria-current="page">Nodes</a>
+        <a href="mix.html">Mix</a>
+        <a href="scenes.html">Scenes</a>
+        <a href="projects.html">Projects</a>
+        <a href="https://github.com/s3g/s3g-fizr">GitHub</a>
+      </nav>
+    </header>
+    <div class="page-shell">
+      <main class="content" id="content">
+        <h1>Node engines</h1>
+        <p class="lead">Each of the eight nodes can run its own engine. A node’s signal can circulate through the matrix, contribute to the stereo mix, or do both.</p>
+
+        <h2 id="node-controls">Node controls</h2>
+        <figure class="screen">
+          <a class="figure-link" href="images/node.webp">
+            <img src="images/node.webp" width="1240" height="1080" alt="NODE page showing eight node selectors, the four engine choices, and Level, Drive, Tune, and Color controls." loading="lazy" decoding="async">
+          </a>
+          <figcaption>The NODE page edits the selected destination node.</figcaption>
+        </figure>
+        <p>Choose a node on the lower <strong>NODE</strong> page or tap a route arriving at it. Each node has four controls.</p>
+        <div class="table-scroll">
+        <table class="parameter-table">
+          <thead><tr><th scope="col">Control</th><th scope="col">What it changes</th></tr></thead>
+          <tbody>
+            <tr><td>LEVEL</td><td>How much of the node reaches the stereo mix. Turn it down to hear its influence through other nodes.</td></tr>
+            <tr><td>DRIVE</td><td>How hard the engine drives its nonlinear stage. Higher values bring the signal into saturation sooner.</td></tr>
+            <tr><td>TUNE</td><td>The body resonance on Circuit and Fissure, and the shift or modulation rate on Shift and Ring.</td></tr>
+            <tr><td>COLOR</td><td>The brightness and internal decay of the voice. On Fissure it also affects the resonant and material behavior.</td></tr>
+          </tbody>
+        </table>
+        </div>
+
+        <h2 id="circuit">Circuit</h2>
+        <p>A no-input circuit with a short resonant delay and a saturation stage. A strike provides the first impulse. Positive self-feedback can sustain it, while a negative cross-route can change the pitch and texture of a larger loop.</p>
+        <p>Start with a single diagonal route and sweep <strong>TUNE</strong>. Add a second Circuit with a different tuning and feed it in both directions to hear the two resonances interact.</p>
+
+        <h2 id="fissure">Fissure</h2>
+        <p>A resonant body coupled to a structural failure model. Feedback pressure drives crackles, snaps, and material impacts. <strong>FRACTURE</strong> forces a crack on the selected Fissure node, and the result travels through any routes leaving it.</p>
+        <p>Feed a Circuit into Fissure. Raise Drive until the body starts to break up, then change Tune to move between lower hinge-like responses and brighter plate-like ruptures.</p>
+
+        <h2 id="shift">Shift</h2>
+        <p>A single-sideband frequency shifter. Each trip through the node moves the signal in frequency. Positive and negative Tune values choose the direction, and larger magnitudes increase the shift. In a feedback loop, repeated shifts can build from slow beating to bright metallic bands.</p>
+        <p>Try two Shift nodes with opposing Tune values. Feed one into the other, then vary the return gain. The <a href="mix.html#analysis">spectrogram</a> shows how the sidebands spread and fold back into the network.</p>
+
+        <h2 id="ring">Ring</h2>
+        <p>A ring modulator that multiplies the signal by an internal oscillator and creates sidebands around it. Tune changes the oscillator rate. Slow rates make the feedback pulse, and faster rates produce inharmonic edges.</p>
+        <p>Route a sustained Circuit into Ring. Compare the sound as you raise Ring’s Level, then take Level down and route Ring back into the Circuit to hear the modulation inside the loop.</p>
+
+        <h2 id="excitation">Strike and Fracture</h2>
+        <p><strong>STRIKE</strong> or <kbd>L1</kbd> sends a short burst into the selected node. <strong>FRACTURE</strong> or <kbd>R1</kbd> gives it a stronger hit and triggers a material crack on Fissure. Use a strike to start a quiet loop or to accent one that is already moving.</p>
+        <nav class="chapter-nav" aria-label="Adjacent chapters">
+          <a href="matrix.html" rel="prev">← Matrix</a>
+          <a href="mix.html" rel="next">Mix →</a>
+        </nav>
+      </main>
+      <nav class="toc" aria-label="On this page">
+        <h2>On this page</h2>
+        <ul>
+          <li><a href="#node-controls">Node controls</a></li>
+          <li><a href="#circuit">Circuit</a></li>
+          <li><a href="#fissure">Fissure</a></li>
+          <li><a href="#shift">Shift</a></li>
+          <li><a href="#ring">Ring</a></li>
+          <li><a href="#excitation">Strike and Fracture</a></li>
+        </ul>
+      </nav>
+    </div>
+    <dialog class="lightbox" aria-label="Enlarged manual figure">
+      <form method="dialog"><button type="submit" autofocus>Close image</button></form>
+      <img alt="">
+    </dialog>
+  </body>
+</html>

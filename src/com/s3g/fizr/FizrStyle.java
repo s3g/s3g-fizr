@@ -19,6 +19,10 @@ final class FizrStyle {
     static final int POS = 0xffefa573, NEG = 0xff80cddb, DANGER = 0xffeb8277;
     private static Typeface regular, medium;
 
+    static final int MOD_POS = 0xffc7a2f0, MOD_NEG = 0xff84ca92;
+
+    static int modulationColor(int value) { return value == 0 ? DIM : value > 0 ? MOD_POS : MOD_NEG; }
+
     private FizrStyle() {}
 
     static int dp(Context c, float value) {

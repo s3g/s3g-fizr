@@ -1,9 +1,15 @@
 package com.s3g.fizr;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.util.Arrays;
+import java.util.Random;
+
+import static com.s3g.fizr.FizrState.*;
 
 public final class PatchCheck {
-    public static void main(String[] args) {
+    public static void main(String[] args) throws IOException {
         FizrState patch = new FizrState();
         int slot = FizrState.route(6, 2);
         patch.set(slot, -74);
@@ -21,6 +27,201 @@ public final class PatchCheck {
         if (!Arrays.equals(FizrState.decode(patch.encode().replace(",-74,", ",broken,")).value, new FizrState().value)) {
             throw new AssertionError("Invalid saved patch did not restore defaults");
         }
+        randomization(patch);
+        sceneScore(patch);
+        controlClip();
+        undoTake();
+        projectRoundTrip(patch);
+        panState(patch);
+        sequenceSpectrum();
         System.out.println("Patch round trip · signed route and motion weight, node mode, malformed input");
+    }
+
+    private static void sequenceSpectrum() {
+        FizrSpectrum spectrum = new FizrSpectrum();
+        for (int rate : new int[]{48000, 96000}) {
+            int count = rate == 48000 ? 2048 : 4096;
+            float[] stereo = new float[count * 2];
+            float frequency = 2_343.75f;
+            for (int i = 0; i < count; i++) {
+                float sample = .16f * (float) Math.sin(2 * Math.PI * frequency * i / rate);
+                stereo[i * 2] = sample;
+                stereo[i * 2 + 1] = -sample / 2;
+            }
+            spectrum.analyze(stereo, count, rate);
+            int band = 0;
+            for (int i = 1; i < FizrSpectrum.BANDS; i++) {
+                if (spectrum.levels[i] > spectrum.levels[band]) band = i;
+            }
+            double center = FizrSpectrum.LOW_HZ * Math.pow(FizrSpectrum.highHz(rate) / FizrSpectrum.LOW_HZ,
+                    (band + .5) / FizrSpectrum.BANDS);
+            if (Math.abs(center - frequency) > frequency * .05 || spectrum.levels[band] < 225
+                    || Math.abs(.16f - spectrum.leftPeak) > .0001f || Math.abs(.08f - spectrum.rightPeak) > .0001f) {
+                throw new AssertionError("Stereo analysis did not preserve tone or separate peaks at " + rate);
+            }
+            Arrays.fill(stereo, 0);
+            spectrum.analyze(stereo, count, rate);
+            if (spectrum.leftPeak != 0 || spectrum.rightPeak != 0
+                    || Arrays.stream(spectrum.levels).anyMatch(value -> value != 0)) throw new AssertionError("Analyzed silence");
+        }
+        System.out.println("SEQ waterfall · stereo spectrum and independent peaks at 48/96 kHz");
+    }
+
+    private static void panState(FizrState patch) {
+        FizrState pan = patch.copy();
+        if (!pan.rotatePan(-90) || pan.value[PAN_ROTATION] != 270 || !pan.swapPan(1, 5)) {
+            throw new AssertionError("Ring rotation or swap");
+        }
+        FizrState recall = decode(pan.encode());
+        if (recall.value[PAN_SLOT + 1] != 5 || recall.value[PAN_SLOT + 5] != 1 || !Arrays.equals(pan.value, recall.value)) {
+            throw new AssertionError("Pan order persistence");
+        }
+        String[] fields = patch.encode().split(",");
+        for (int length : new int[]{RESPONSE, PAN_ROTATION}) {
+            String legacy = String.join(",", Arrays.copyOf(fields, length + 1));
+            FizrState migrated = decode(legacy);
+            if (migrated.value[PAN_MODE] != 0 || migrated.value[0] != patch.value[0] || migrated.value[PAN_SLOT + 7] != 7) {
+                throw new AssertionError("Legacy linear pan migration");
+            }
+        }
+    }
+
+    private static void sceneScore(FizrState patch) {
+        FizrScore score = new FizrScore();
+        score.scenes[0] = patch.copy();
+        score.scenes[3] = patch.copy();
+        score.scenes[3].set(0, -37);
+        score.scenes[3].set(RESPONSE, 1);
+        score.scenes[3].set(FAST, 1);
+        score.rate = 640;
+        score.liveFade = 225;
+        if (!score.assign(0, 0) || !score.assign(1, 3) || score.assign(2, 1)) throw new AssertionError("Sequence scene references");
+        if (score.fadeAt[0] != score.liveFade) throw new AssertionError("New scenes do not inherit the crossfade");
+        score.fadeAt[1] = 77;
+        score.clips[3].length = 800;
+        score.clips[3].record(0, 512, -1, -37, -60);
+        FizrScore restored = FizrScore.decode(score.encode());
+        if (!restored.encode().equals(score.encode()) || restored.firstEmpty() != 1
+                || restored.clips[3].length != 800 || restored.clips[3].lanes.get(0).get(512) != -60
+                || FizrScore.milliseconds(restored.liveFade) != 625) throw new AssertionError("Scene library recall");
+        String previous = score.encode().replaceFirst("3\\|640\\|225\\|", "1|640|").replaceAll("~[^|]*", "");
+        if (FizrScore.decode(previous).length != score.length) throw new AssertionError("Legacy score migration");
+        float[] audio = new float[FizrScore.PACKED_SIZE];
+        restored.pack(audio);
+        int second = 2 + 2 + COUNT;
+        if (audio[0] != 8f || audio[1] != 2f || audio[second] != 77f || audio[second + 1] != 3f
+                || Math.abs(audio[second + 2] + .37f) > .00001f
+                || audio[second + 2 + RESPONSE] != 1f || audio[second + 2 + FAST] != 1f) {
+            throw new AssertionError("Scene audio command");
+        }
+        restored.remove(0);
+        if (restored.length != 1 || restored.sceneAt[0] != 3 || restored.fadeAt[0] != 77) {
+            throw new AssertionError("Sequence step removal");
+        }
+        System.out.println("Scenes · snapshots, persistent scene references, rate and millisecond fades");
+    }
+
+    private static void controlClip() {
+        FizrClip clip = new FizrClip();
+        clip.length = 1000;
+        clip.record(0, 100, -1, 0, 44);
+        clip.record(0, 200, 100, 44, 48);
+        clip.record(1, 300, -1, 0, -22);
+        clip.record(0, 500, -1, 48, -41);
+        if (clip.lanes.get(0).containsKey(100) || clip.lanes.get(0).containsKey(200)
+                || clip.lanes.get(0).get(500) != -41 || clip.lanes.get(1).get(300) != -22) {
+            throw new AssertionError("Replacing a take affected the wrong control");
+        }
+        clip.record(0, 20, 500, -41, 22);
+        if (clip.lanes.get(0).containsKey(0) || clip.lanes.get(0).get(20) != 22) {
+            throw new AssertionError("Recording across the loop did not overwrite the old interval");
+        }
+        float[] audio = new float[FizrClip.PACKED_SIZE];
+        FizrClip restored = FizrClip.decode(clip.encode());
+        restored.pack(audio);
+        if (audio[0] != 1000f || audio[1] != 6f || audio[2] != 0f || audio[3] != 20f) {
+            throw new AssertionError("Clip packet did not preserve loop and ordered points");
+        }
+        System.out.println("Control clips · loop timing, per-control replacement and persistent tracks");
+    }
+
+    private static void undoTake() {
+        FizrClip clip = new FizrClip();
+        FizrState patch = new FizrState();
+        FizrClipUndo history = new FizrClipUndo();
+        clip.record(0, 30, -1, 76, -18);
+        String before = clip.encode();
+        history.record(clip, 0, 200, -1, -18, 76, 17);
+        patch.set(0, 17);
+        history.record(clip, 0, 300, 200, 17, 17, 29);
+        patch.set(0, 29);
+        history.finishGesture();
+        for (int i = 0; i < 1024; i++) {
+            int next = (i & 1) == 0 ? 40 : -50;
+            history.record(clip, 1, i, -1, patch.value[1], patch.value[1], next);
+            patch.set(1, next);
+            history.finishGesture();
+        }
+        int undos = 0;
+        while (history.undo(clip, patch)) undos++;
+        if (undos != 1025 || !clip.encode().equals(before) || patch.value[0] != 76 || patch.value[1] != 0) {
+            throw new AssertionError("Undo did not recover the first recording state");
+        }
+        System.out.println("Clip undo · multi-point gestures, replacement restoration and deep history");
+    }
+
+    private static void projectRoundTrip(FizrState patch) throws IOException {
+        FizrScore score = new FizrScore();
+        score.scenes[2] = patch.copy();
+        score.assign(0, 2);
+        score.rate = 440;
+        score.clips[2].record(3, 300, -1, 0, -17);
+        score.clips[2].length = 1850;
+        score.scenes[2].rotatePan(95);
+        FizrProject original = new FizrProject(patch, score, 2, -63, 45, 9, true, false, true, true);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        original.write(out);
+        byte[] bytes = out.toByteArray();
+        FizrProject restored = FizrProject.read(new ByteArrayInputStream(bytes));
+        if (!restored.patch.encode().equals(patch.encode()) || !restored.score.encode().equals(score.encode())
+                || restored.scene != 2 || restored.brushGain != -63 || restored.brushMod != 45 || restored.route != 9
+                || !restored.wires || restored.trim || !restored.mod || !restored.padEditsRoute) {
+            throw new AssertionError("Project did not restore performance state");
+        }
+        bytes[50] ^= 1;
+        try {
+            FizrProject.read(new ByteArrayInputStream(bytes));
+            throw new AssertionError("Project accepted a damaged checksum");
+        } catch (IOException expected) { }
+        System.out.println("Project · scenes, clips, sequence, pan and corruption detection");
+    }
+
+    private static void randomization(FizrState original) {
+        FizrState patch = decode(original.encode());
+        for (int seed = 0; seed < 128; seed++) {
+            patch.randomize(new Random(seed));
+            int[] values = patch.value;
+            for (int global = GLOBAL; global < COUNT; global++) {
+                if (values[global] != original.value[global]) throw new AssertionError("Randomized mix or motion");
+            }
+            for (int dest = 0; dest < NODES; dest++) {
+                int adjacent = route(dest, (dest + NODES - 1) % NODES);
+                if (values[route(dest, dest)] <= 0 || values[adjacent] == 0) {
+                    throw new AssertionError("Randomized patch must keep a feedback path through every node");
+                }
+                int crossRoutes = 0;
+                for (int source = 0; source < NODES; source++) {
+                    int id = route(dest, source);
+                    int gain = values[id];
+                    if (gain == 0 && values[MOTION + id] != 0) throw new AssertionError("Stray weight");
+                    if (dest == source || gain == 0) continue;
+                    if (Math.abs(gain) > 51) throw new AssertionError("Excess cross-route gain");
+                    crossRoutes++;
+                }
+                if (crossRoutes < 1 || crossRoutes > 3) throw new AssertionError("Randomized patch density");
+            }
+        }
+        if (!Arrays.equals(patch.value, decode(patch.encode()).value)) throw new AssertionError("Randomized recall");
+        System.out.println("Randomize · connected, bounded routes and preserved output and motion settings");
     }
 }

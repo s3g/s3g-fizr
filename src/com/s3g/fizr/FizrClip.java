@@ -1,0 +1,120 @@
+package com.s3g.fizr;
+
+import java.util.Map;
+import java.util.TreeMap;
+
+final class FizrClip {
+    static final int TICKS = 4096, POINTS = 2048, PACKED_SIZE = 2 + POINTS * 3;
+    static final int MIN_LENGTH = 250, MAX_LENGTH = 30000;
+    final TreeMap<Integer, TreeMap<Integer, Integer>> lanes = new TreeMap<>();
+    int length = 4000;
+    boolean enabled = true;
+
+    interface LaneBackup { void remember(int parameter, TreeMap<Integer, Integer> previous); }
+
+    void record(int param, int tick, int previousTick, int previous, int value) {
+        record(param, tick, previousTick, previous, value, null);
+    }
+
+    void record(int param, int tick, int previousTick, int previous, int value, LaneBackup backup) {
+        TreeMap<Integer, Integer> lane = lanes.get(param);
+        if (backup != null) backup.remember(param, lane);
+        if (previousTick < 0 || lane == null) {
+            lane = new TreeMap<>();
+            lane.put(0, previous);
+            if (tick > 0) lane.put(tick - 1, previous);
+            lanes.put(param, lane);
+        } else if (tick > previousTick) {
+            lane.subMap(previousTick, false, tick, true).clear();
+        } else if (tick < previousTick) {
+            lane.tailMap(previousTick, false).clear();
+            lane.headMap(tick, true).clear();
+        }
+        lane.put(tick, value);
+        while (pointCount() > POINTS) thin(param, tick, backup);
+    }
+
+    private int pointCount() {
+        int count = 0;
+        for (TreeMap<Integer, Integer> lane : lanes.values()) count += lane.size();
+        return count;
+    }
+
+    private void thin(int edited, int tick, LaneBackup backup) {
+        TreeMap<Integer, Integer> dense = null;
+        int most = 2, parameter = -1;
+        for (Map.Entry<Integer, TreeMap<Integer, Integer>> lane : lanes.entrySet()) {
+            if (lane.getValue().size() > most) {
+                most = lane.getValue().size();
+                dense = lane.getValue();
+                parameter = lane.getKey();
+            }
+        }
+        if (dense == null) return;
+        if (backup != null) backup.remember(parameter, dense);
+        int remove = dense.higherKey(dense.firstKey()), bestSpan = Integer.MAX_VALUE;
+        int previous = dense.firstKey();
+        for (int point : dense.tailMap(previous, false).keySet()) {
+            Integer next = dense.higherKey(point);
+            if (next == null) break;
+            if (dense != lanes.get(edited) || point != tick) {
+                int span = next - previous;
+                if (span < bestSpan) {
+                    bestSpan = span;
+                    remove = point;
+                }
+            }
+            previous = point;
+        }
+        dense.remove(remove);
+    }
+
+    void pack(float[] target) {
+        target[0] = length;
+        int offset = 2;
+        if (enabled) {
+            for (Map.Entry<Integer, TreeMap<Integer, Integer>> lane : lanes.entrySet()) {
+                int param = lane.getKey();
+                for (Map.Entry<Integer, Integer> point : lane.getValue().entrySet()) {
+                    target[offset++] = param;
+                    target[offset++] = point.getKey();
+                    target[offset++] = FizrState.maximum(param) == 100 ? point.getValue() * .01f : point.getValue();
+                }
+            }
+        }
+        target[1] = (offset - 2) / 3;
+    }
+
+    String encode() {
+        StringBuilder data = new StringBuilder().append(length).append(',').append(enabled ? 1 : 0);
+        for (Map.Entry<Integer, TreeMap<Integer, Integer>> lane : lanes.entrySet()) {
+            for (Map.Entry<Integer, Integer> point : lane.getValue().entrySet()) {
+                data.append(';').append(lane.getKey()).append(',').append(point.getKey()).append(',').append(point.getValue());
+            }
+        }
+        return data.toString();
+    }
+
+    static FizrClip decode(String data) {
+        FizrClip clip = new FizrClip();
+        String[] records = data.split(";", -1);
+        if (records.length > POINTS + 1) return clip;
+        String[] settings = records[0].split(",", -1);
+        if (settings.length != 2) return clip;
+        try {
+            clip.length = Math.max(MIN_LENGTH, Math.min(MAX_LENGTH, Integer.parseInt(settings[0])));
+            clip.enabled = !settings[1].equals("0");
+            for (int i = 1; i < records.length; i++) {
+                String[] point = records[i].split(",", -1);
+                if (point.length != 3) continue;
+                int param = Integer.parseInt(point[0]), tick = Integer.parseInt(point[1]);
+                if (param < 0 || param >= FizrState.COUNT || param == FizrState.OUT || tick < 0 || tick >= TICKS) continue;
+                int value = Math.max(FizrState.minimum(param), Math.min(FizrState.maximum(param), Integer.parseInt(point[2])));
+                clip.lanes.computeIfAbsent(param, ignored -> new TreeMap<>()).put(tick, value);
+            }
+            return clip;
+        } catch (NumberFormatException badRecord) {
+            return new FizrClip();
+        }
+    }
+}

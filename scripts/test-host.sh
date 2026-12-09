@@ -13,5 +13,6 @@ fi
 if [[ -n "${JAVA_HOME:-}" ]]; then export PATH="$JAVA_HOME/bin:$PATH"; fi
 "${CXX:-c++}" -std=c++17 -O2 -Wall -Wextra -Wpedantic -Werror "$root/tests/engine_smoke.cpp" -o "$work/engine"
 "$work/engine"
-javac --release 8 -d "$work" "$root/src/com/s3g/fizr/FizrState.java" "$root/tests/PatchCheck.java"
+javac --release 8 -d "$work" "$root/src/com/s3g/fizr/FizrState.java" "$root/src/com/s3g/fizr/FizrScore.java" "$root/src/com/s3g/fizr/FizrClip.java" "$root/src/com/s3g/fizr/FizrClipUndo.java" \
+    "$root/src/com/s3g/fizr/FizrProject.java" "$root/src/com/s3g/fizr/FizrSpectrum.java" "$root/tests/PatchCheck.java"
 java -cp "$work" com.s3g.fizr.PatchCheck

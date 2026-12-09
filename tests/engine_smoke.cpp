@@ -1,4 +1,6 @@
-#include "../native/fizr_engine.h"
+#include "../native/fizr_scene.h"
+#include "../native/fizr_capture.h"
+#include "../native/fizr_analysis.h"
 
 #include <cassert>
 #include <cstdio>
@@ -36,8 +38,461 @@ Patch starter(int octave = 0) {
     return patch;
 }
 
+void checkWireScope(int rate) {
+    Engine network, reference;
+    WireScope scope;
+    ScopeFrame trace;
+    auto patch = starter();
+    std::fill_n(patch.begin(), Routes, 0.f);
+    patch[Shape] = 0;
+    patch[0] = .76f;
+    patch[Nodes] = .35f;
+    patch[2 * Nodes] = -.35f;
+    network.prepare(rate);
+    reference.prepare(rate);
+    scope.prepare(rate);
+    for (auto* engine : {&network, &reference}) {
+        engine->setPatch(patch);
+        engine->reseed();
+    }
+
+    std::array<float, 256 * 2> measured{}, silentTelemetry{};
+    for (int i = 0; i < 12; ++i) {
+        network.render(measured.data(), 256, true, &scope);
+        reference.render(silentTelemetry.data(), 256, true);
+        assert(measured == silentTelemetry);
+    }
+    assert(scope.read(trace));
+    float peak = 0;
+    for (int i = 0; i < ScopeSamples; ++i) {
+        float positive = trace[Nodes * ScopeSamples + i];
+        float negative = trace[2 * Nodes * ScopeSamples + i];
+        assert(std::isfinite(positive) && positive == -negative);
+        assert(trace[(2 * Nodes + 1) * ScopeSamples + i] == 0.f);
+        peak = std::max(peak, std::abs(positive));
+    }
+    assert(peak > .0001f);
+
+    scope.reset();
+    assert(scope.read(trace));
+    for (float sample : trace) assert(sample == 0.f);
+}
+
+void checkCrossfade(int rate) {
+    Engine outgoing, incoming;
+    SceneMixer mixer;
+    const int fade = rate / 100;
+    auto a = starter();
+    auto b = a;
+    a[0] = .65f;
+    b[0] = -.65f;
+    b[Shape] = 2;
+    b[NodeOffset + 1] = .29f;
+    outgoing.prepare(rate);
+    incoming.prepare(rate);
+    mixer.prepare(rate);
+    outgoing.setPatch(a);
+    outgoing.reseed();
+    mixer.setPatch(a);
+    mixer.reseed();
+    std::array<float, 256> from{}, to{}, actual{};
+    for (int i = 0; i < 40; ++i) {
+        outgoing.render(from.data(), 128, true);
+        mixer.render(actual.data(), 128, true);
+        assert(from == actual);
+    }
+    incoming.startScene(b);
+    mixer.recall(b, fade);
+    for (int offset = 0; offset < fade; ) {
+        const int frames = std::min(fade - offset, 128);
+        assert(mixer.soundingDecks() == 2 && mixer.controls() == b);
+        outgoing.render(from.data(), frames, true);
+        incoming.render(to.data(), frames, true);
+        mixer.render(actual.data(), frames, true);
+        for (int i = 0; i < frames; ++i) {
+            const float weight = static_cast<float>(offset + i) / fade;
+            for (int ch = 0; ch < 2; ++ch) {
+                const int j = 2 * i + ch;
+                const float expected = from[j] * std::sqrt(1.f - weight) + to[j] * std::sqrt(weight);
+                assert(std::abs(actual[j] - expected) < .00004f);
+            }
+        }
+        offset += frames;
+    }
+    assert(mixer.soundingDecks() == 1 && mixer.controls() == b);
+    mixer.recall(b, fade);
+    assert(mixer.soundingDecks() == 1); // Consecutive steps with the same scene leave its signal running.
+    incoming.render(to.data(), 128, true);
+    mixer.render(actual.data(), 128, true);
+    assert(to == actual);
+
+    mixer.recall(a, fade);
+    outgoing.render(from.data(), 128, true);
+    incoming.render(to.data(), 128, true);
+    mixer.render(actual.data(), 128, true);
+    for (int i = 0; i < 128; ++i) {
+        const float weight = static_cast<float>(i) / fade;
+        for (int ch = 0; ch < 2; ++ch) {
+            const int j = 2 * i + ch;
+            assert(std::abs(actual[j] - (to[j] * std::sqrt(1.f - weight) + from[j] * std::sqrt(weight))) < .00004f);
+        }
+    }
+    auto c = a;
+    c[0] = .13f;
+    mixer.recall(c, fade);
+    for (int remaining = rate / 125 + fade; remaining > 0; ) {
+        const int count = std::min(remaining, 128);
+        mixer.render(actual.data(), count, true);
+        remaining -= count;
+    }
+    assert(mixer.soundingDecks() == 1 && mixer.controls() == c);
+}
+
+void checkSceneTiming(int rate) {
+    SceneMixer mixer;
+    ScenePlayer player;
+    mixer.prepare(rate);
+    player.prepare(rate);
+    auto a = starter();
+    auto b = a;
+    auto c = a;
+    a[0] = .65f;
+    b[0] = -.65f;
+    c[0] = .12f;
+    b[Shape] = 2;
+    b[Level] = .88f;
+    SceneProgram program;
+    program.hertz = 40.f;
+    program.length = 3;
+    program.steps[0] = {a, 500};
+    program.steps[1] = {b, 500};
+    program.steps[2] = {c, 500};
+    player.setProgram(program);
+    mixer.setPatch(a);
+    mixer.reseed();
+    auto render = [&](int count) {
+        std::array<float, 256> audio{};
+        while (count > 0) {
+            const int frames = std::min(count, 128);
+            player.render(mixer, audio.data(), frames, .33f);
+            for (int i = 0; i < frames * 2; ++i) assert(std::isfinite(audio[i]) && std::abs(audio[i]) <= .88001f);
+            count -= frames;
+        }
+    };
+
+    const int period = rate / 40;
+    render(period);
+    assert(player.step() == 0 && mixer.controls()[0] == .65f && mixer.soundingDecks() == 1);
+    render(period);
+    assert(player.step() == 1 && mixer.controls()[0] == -.65f && mixer.soundingDecks() == 2);
+    assert(mixer.controls()[Shape] == 2.f && mixer.controls()[Level] == .33f);
+    render(1);
+    assert(player.step() == 2 && mixer.controls()[0] == .12f && mixer.soundingDecks() == 3);
+    render(period - 1);
+    assert(mixer.soundingDecks() == 2);
+    render(1);
+    assert(player.step() == 0 && mixer.controls()[0] == .65f && mixer.soundingDecks() == 3);
+    for (int i = 0; i < 15; ++i) {
+        render(period);
+        assert(player.step() == (i + 1) % 3);
+    }
+
+    // A new scene never interrupts all three layers at once during a live overlap.
+    SceneMixer live;
+    live.prepare(rate);
+    live.setPatch(a);
+    live.reseed();
+    live.recall(b, rate);
+    std::array<float, 256> audio{};
+    live.render(audio.data(), 128, true);
+    live.recall(c, rate);
+    live.render(audio.data(), 128, true);
+    auto d = c;
+    d[0] = .2f;
+    live.recall(d, rate);
+    assert(live.controls()[0] == .12f);
+    for (int i = 0; i < (rate / 250 + 127) / 128 + 1; ++i) live.render(audio.data(), 128, true);
+    assert(live.controls()[0] == .2f);
+}
+
+void checkControlClip(int rate) {
+    ClipBank clips;
+    ClipPacket packet{};
+    packet[0] = 250;
+    packet[1] = 2;
+    packet[2] = 0;
+    packet[3] = 0;
+    packet[4] = -.7f;
+    packet[5] = 0;
+    packet[6] = ClipTicks / 2;
+    packet[7] = .7f;
+    clips[0].load(packet, 1);
+    packet[4] = .3f;
+    packet[7] = -.3f;
+    clips[1].load(packet, 1);
+    SceneMixer mixer;
+    mixer.useClips(clips);
+    mixer.prepare(rate);
+    const auto patch = starter();
+    mixer.setPatch(patch, 0);
+    mixer.reseed();
+    auto render = [&](int count) {
+        std::array<float, 128> audio{};
+        while (count > 0) {
+            const int frames = std::min(count, 64);
+            mixer.render(audio.data(), frames, true);
+            count -= frames;
+        }
+    };
+
+    const int period = rate / 4;
+    render(1);
+    assert(mixer.controls()[0] == -.7f);
+    render(period * 3 / 4 - 1);
+    assert(mixer.controls()[0] == .7f);
+    render(period / 4 + 1);
+    assert(mixer.controls()[0] == -.7f && mixer.clipTick() < 2);
+    mixer.recall(patch, rate / 10, 1);
+    render(1);
+    assert(mixer.soundingDecks() == 2 && mixer.controls()[0] == .3f);
+    packet[1] = 0;
+    clips[1].load(packet, 2);
+    render(64);
+    assert(mixer.controls()[0] == patch[0]);
+}
+
+void checkRingPan() {
+    auto patch = starter();
+    const auto legacy = nodePan(patch, 0);
+    assert(std::abs(legacy.left - .78f) < .0001f && std::abs(legacy.right - .22f) < .0001f);
+    patch[PanMode] = 1;
+    for (int node = 0; node < Nodes; ++node) patch[PanSlot + node] = static_cast<float>(node);
+    for (int angle : {0, 31, 90, 179, 359}) {
+        patch[PanRotation] = static_cast<float>(angle);
+        for (int node = 0; node < Nodes; ++node) {
+            const auto a = nodePan(patch, node);
+            const auto opposite = nodePan(patch, (node + Nodes / 2) % Nodes);
+            assert(std::abs(a.left * a.left + a.right * a.right - .5f) < .00001f);
+            assert(std::abs(a.left - opposite.right) < .0001f);
+        }
+    }
+    patch[PanRotation] = 0;
+    assert(nodePan(patch, 2).left < .0001f);
+    std::swap(patch[PanSlot + 2], patch[PanSlot + 6]);
+    assert(nodePan(patch, 6).left < .0001f && nodePan(patch, 2).right < .0001f);
+}
+
+void checkMotionResponses(int rate) {
+    auto patch = starter();
+    patch[0] = .76f;
+    patch[MotionOffset] = patch[Depth] = patch[Rate] = 1.f;
+    for (int response = 0; response <= 2; ++response) {
+        Engine engine;
+        engine.prepare(rate);
+        patch[Response] = response;
+        engine.setPatch(patch);
+        engine.reseed();
+        float low = 1.f, high = -1.f;
+        for (int i = 0; i < rate / 512; ++i) {
+            block(engine);
+            if (i < rate / 2560) continue;
+            const float gain = engine.readout()[0];
+            low = std::min(low, gain);
+            high = std::max(high, gain);
+        }
+        assert(high > .56f);
+        if (response == 0) assert(low > .10f);
+        if (response == 1) assert(low < -.50f);
+        if (response == 2) assert(low >= 0.f && low < .01f);
+    }
+
+    Engine standard, fast;
+    standard.prepare(rate);
+    fast.prepare(rate);
+    patch[Response] = 0;
+    patch[Rate] = 0.f;
+    standard.setPatch(patch);
+    patch[Fast] = 1.f;
+    fast.setPatch(patch);
+    block(standard);
+    block(fast);
+    assert(std::abs(fast.readout()[Routes] / standard.readout()[Routes] - 8.f) < .001f);
+}
+
+void checkCaptureTap() {
+    CaptureQueue queue;
+    queue.enable(true);
+    std::array<float, (CaptureQueue::BlockFrames + 2) * 2> stereo{};
+    stereo[0] = -.5f;
+    stereo[1] = .25f;
+    stereo[CaptureQueue::BlockFrames * 2] = 1.f;
+    stereo[CaptureQueue::BlockFrames * 2 + 1] = -1.f;
+    queue.write(stereo.data(), static_cast<int>(stereo.size() / 2), 48000, 100000);
+    CaptureQueue::Block block;
+    assert(queue.read(block) && block.frames == CaptureQueue::BlockFrames && block.rate == 48000);
+    assert(block.samples[0] == -16384 && block.samples[1] == 8192 && block.timeUs == 100000);
+    assert(queue.read(block) && block.frames == 2 && block.timeUs == 121333);
+    assert(block.samples[0] == 32767 && block.samples[1] == -32768);
+    assert(!queue.read(block));
+    for (int i = 0; i < 300; ++i) queue.write(stereo.data(), 1, 48000, i);
+    assert(queue.drops() > 0);
+    queue.enable(false);
+    assert(!queue.enabled());
+    queue.enable(true);
+    assert(queue.drops() == 0 && !queue.read(block));
+}
+
+void checkAnalysisTap(int rate) {
+    AnalysisTap tap;
+    tap.prepare(rate);
+    tap.enable(true);
+    const int frames = rate == 48000 ? 2048 : 4096;
+    std::array<float, AnalysisTap::MaxFrames * 2> stereo{};
+    stereo[2] = -.375f;
+    stereo[3] = .625f;
+    stereo[frames * 2 - 1] = -.75f;
+    const auto window = [&](const float* signal, int count) {
+        assert(count == frames && std::equal(signal, signal + count * 2, stereo.begin()));
+    };
+    tap.write(stereo.data(), 16);
+    assert(tap.read(window) == 0);
+    tap.write(stereo.data() + 32, frames - 16);
+    assert(tap.read(window) == frames);
+    tap.write(stereo.data(), 32);
+    tap.enable(false);
+    assert(tap.read(window) == 0);
+    tap.enable(true);
+    for (int i = 0; i <= AnalysisTap::Capacity; ++i) tap.write(stereo.data(), frames);
+    for (int i = 0; i < AnalysisTap::Capacity; ++i) assert(tap.read(window) == frames);
+    assert(tap.read(window) == 0);
+}
+
+void checkFractureAccent(int rate) {
+    Patch patch{};
+    patch[Level] = .6f;
+    patch[NodeOffset] = 2; // Isolate one Shift node from the rest of the matrix.
+    patch[NodeOffset + 1] = 1.f;
+    patch[NodeOffset + 2] = .5f;
+    patch[NodeOffset + 3] = .45f;
+    patch[NodeOffset + 4] = .5f;
+
+    auto pulseEnergy = [&](bool fracture) {
+        Engine engine;
+        engine.prepare(rate);
+        engine.setPatch(patch);
+        for (int i = 0; i < 24; ++i) block(engine);
+        engine.strike(1u, fracture);
+        double energy = 0;
+        std::array<float, 2> sample{};
+        for (int i = 0; i < 17 * rate / 1000; ++i) {
+            engine.render(sample.data(), 1, true);
+            if (i >= 8 * rate / 1000) energy += sample[0] * sample[0] + sample[1] * sample[1];
+        }
+        return energy;
+    };
+
+    // The stronger pulse should remain stronger halfway through the former gain dip.
+    const double strike = pulseEnergy(false);
+    assert(strike > 0 && pulseEnergy(true) > strike * 1.35);
+}
+
+void checkLiveConnectionFade(int rate) {
+    Engine engine;
+    engine.prepare(rate);
+    Patch patch{};
+    patch[Shape] = 3;
+    patch[Response] = 2;
+    engine.setPatch(patch);
+    constexpr int route = 3;
+    const int fade = rate * 80 / 1000;
+    std::array<float, 20000> stereo{};
+    patch[route] = .8f;
+    engine.setPatch(patch, fade);
+    engine.render(stereo.data(), fade / 4, true);
+    assert(engine.readout()[route] > .13f && engine.readout()[route] < .23f);
+    engine.render(stereo.data(), fade, true);
+    assert(engine.readout()[route] > .79f);
+
+    patch[route] = 0;
+    engine.setPatch(patch, fade);
+    engine.render(stereo.data(), fade / 2, true);
+    assert(engine.readout()[route] > .36f && engine.readout()[route] < .46f);
+
+    // An edit during the fade starts from the current gain.
+    patch[route] = -.8f;
+    engine.setPatch(patch, fade);
+    engine.render(stereo.data(), 1, true);
+    assert(engine.readout()[route] > .35f);
+    engine.render(stereo.data(), fade, true);
+    assert(engine.readout()[route] < -.74f);
+
+    patch[route] = 0;
+    engine.setPatch(patch, fade * 5);
+    engine.render(stereo.data(), fade, true);
+    assert(engine.readout()[route] < -.62f); // Still fading through a 400 ms removal.
+    patch[route] = .8f;
+    engine.setPatch(patch, 0);
+    engine.render(stereo.data(), fade / 4, true);
+    assert(engine.readout()[route] > .79f); // Zero cancels the old ramp at the new edit.
+
+    // Playback and scene patch changes still have the existing fast response.
+    engine.render(stereo.data(), fade / 4, true);
+    patch[route] = 0;
+    engine.setPatch(patch);
+    engine.render(stereo.data(), fade / 4, true);
+    assert(std::abs(engine.readout()[route]) < .001f);
+}
+
+void checkRandomizedRouteFade(int rate) {
+    Engine engine;
+    engine.prepare(rate);
+    Patch patch{};
+    patch[Shape] = 1;
+    patch[Hold] = 1;
+    patch[Response] = 2;
+    patch[Depth] = 1;
+    constexpr int route = 0;
+    patch[route] = .8f;
+    engine.setPatch(patch);
+    const int fade = rate * 80 / 1000;
+    std::array<float, 20000> stereo{};
+    engine.render(stereo.data(), fade, true);
+
+    patch[route] = -.8f;
+    engine.setPatch(patch, fade, true);
+    engine.render(stereo.data(), fade / 4, true);
+    assert(engine.readout()[route] > .36f && engine.readout()[route] < .48f);
+    engine.render(stereo.data(), fade, true);
+    assert(engine.readout()[route] < -.79f);
+
+    // A modulation-only edit on an existing gate fades toward the new amount.
+    patch[MotionOffset + route] = -1.f;
+    engine.setPatch(patch, fade, true);
+    engine.render(stereo.data(), fade / 2, true);
+    assert(engine.readout()[route] > -.46f && engine.readout()[route] < -.36f);
+    engine.render(stereo.data(), fade, true);
+    assert(std::abs(engine.readout()[route]) < .001f);
+
+    // Adjusting the same route by hand keeps the original fast trim response.
+    patch[MotionOffset + route] = 0.f;
+    engine.setPatch(patch, fade);
+    engine.render(stereo.data(), fade / 4, true);
+    assert(engine.readout()[route] < -.79f);
+}
+
 int main() {
+    checkCaptureTap();
+    checkRingPan();
     for (int rate : {48000, 96000}) {
+        checkAnalysisTap(rate);
+        checkWireScope(rate);
+        checkCrossfade(rate);
+        checkSceneTiming(rate);
+        checkControlClip(rate);
+        checkFractureAccent(rate);
+        checkLiveConnectionFade(rate);
+        checkRandomizedRouteFade(rate);
+        checkMotionResponses(rate);
         Engine network;
         network.prepare(rate);
         auto patch = starter();
@@ -84,6 +539,6 @@ int main() {
         network.setPatch(patch);
         network.reseed();
         for (int i = 0; i < 400; ++i) block(network);
-        std::printf("%d Hz · signed routes, field motion, hold, reseed, fracture, pause and bounded output\n", rate);
+        std::printf("%d Hz · signed routes, scopes, odd-step overlap, scene clock and control clips, motion responses, hold, fracture, pause and bounded output\n", rate);
     }
 }

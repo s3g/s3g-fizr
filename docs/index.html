@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>s3g FIZR manual</title>
+    <meta name="description" content="Illustrated s3g FIZR manual for the AYN Thor. Install the app and make a first feedback patch.">
+    <link rel="stylesheet" href="assets/styles.css">
+    <script src="assets/lightbox.js" defer></script>
+  </head>
+  <body>
+    <a class="skip" href="#content">Skip to content</a>
+    <header class="site-header">
+      <a class="brand" href="index.html">s3g FIZR <span>MANUAL</span></a>
+      <nav class="top-nav" aria-label="Manual chapters">
+        <a href="index.html" aria-current="page">Start</a>
+        <a href="interface.html">Interface</a>
+        <a href="matrix.html">Matrix</a>
+        <a href="nodes.html">Nodes</a>
+        <a href="mix.html">Mix</a>
+        <a href="scenes.html">Scenes</a>
+        <a href="projects.html">Projects</a>
+        <a href="https://github.com/s3g/s3g-fizr">GitHub</a>
+      </nav>
+    </header>
+    <div class="page-shell">
+      <main class="content" id="content">
+        <h1 class="home-title">s3g FIZR</h1>
+        <hr class="home-title-rule">
+        <p class="lead">s3g FIZR is an eight-node feedback instrument for the AYN Thor. Patch a signed matrix, move its connections with modulation, and build performances from scenes and looping control gestures.</p>
+        <div class="screen-pair">
+          <figure class="screen">
+          <a class="figure-link" href="images/grid.webp">
+            <img src="images/grid.webp" width="1920" height="1080" alt="Upper screen showing the signed matrix and the XY brush." decoding="async">
+          </a>
+          <figcaption>The upper screen holds the patch.</figcaption>
+        </figure>
+          <figure class="screen">
+          <a class="figure-link" href="images/patch.webp">
+            <img src="images/patch.webp" width="1240" height="1080" alt="Lower PATCH page showing Grid, Wires, route and brush sliders, and Route Fade." decoding="async">
+          </a>
+          <figcaption>The lower screen holds the controls.</figcaption>
+        </figure>
+        </div>
+
+        <h2 id="install">Install</h2>
+        <ol>
+          <li>Download the APK from the repository’s <a href="https://github.com/s3g/s3g-fizr/releases">Releases</a> page when one is available, or <a href="https://github.com/s3g/s3g-fizr/blob/main/docs/building.md">build it from source</a>.</li>
+          <li>Open the APK on the Thor and follow the Android install prompts.</li>
+          <li>Launch <strong>s3g FIZR</strong>. The Thor uses the upper display for the patch and the lower display for controls. On a single screen, the controls appear below the patch.</li>
+        </ol>
+        <p>The APK requires 64-bit ARM and Android 9 or later. This manual describes version 0.5.7.</p>
+        <p>For a USB install, enable USB debugging and approve your computer on the Thor, then run the following from the directory containing the APK.</p>
+        <pre><code>adb install -r s3g-fizr.apk</code></pre>
+        <p><a href="https://developer.android.com/tools/releases/platform-tools">Android SDK Platform-Tools</a></p>
+
+        <h2 id="first-patch">First patch</h2>
+        <ol>
+          <li>Open <strong>PATCH → GRID</strong>. Press <kbd>Start</kbd> or tap <strong>RUN</strong> to seed the network.</li>
+          <li>Tap <strong>BRUSH</strong> beside the XY pad. Set a small positive gain on the pad, then drag across a few cells. Columns send from a node and rows receive into a node. A diagonal cell feeds a node back to itself.</li>
+          <li>Tap a route and press <kbd>L1</kbd> to strike its destination. Try <kbd>R1</kbd> for a stronger hit. Tap <strong>PANIC</strong> to clear the feedback and stop.</li>
+          <li>Choose <strong>SCENES → LIVE</strong> and save the patch to a slot. Make a change and save a second slot, then try switching between them.</li>
+        </ol>
+
+        <h2 id="manual">Manual</h2>
+        <dl class="section-links">
+          <div><dt><a href="interface.html">Interface</a></dt><dd>The Thor control diagram, display layout, and controller focus.</dd></div>
+          <div><dt><a href="matrix.html">Matrix</a></dt><dd>Paint and trim connections, read the wires, and modulate routes.</dd></div>
+          <div><dt><a href="nodes.html">Nodes</a></dt><dd>Circuit, Fissure, Shift, and Ring, with patch ideas for each.</dd></div>
+          <div><dt><a href="mix.html">Mix</a></dt><dd>Output, regeneration, stereo placement, and the spectrogram.</dd></div>
+          <div><dt><a href="scenes.html">Scenes</a></dt><dd>Live recall, sequence crossfades, and recorded control clips.</dd></div>
+          <div><dt><a href="projects.html">Projects</a></dt><dd>Save a project, capture a performance, and copy files to a computer.</dd></div>
+        </dl>
+        <nav class="chapter-nav" aria-label="Adjacent chapters">
+          <span></span>
+          <a href="interface.html" rel="next">Interface →</a>
+        </nav>
+      </main>
+      <nav class="toc" aria-label="On this page">
+        <h2>On this page</h2>
+        <ul>
+          <li><a href="#install">Install</a></li>
+          <li><a href="#first-patch">First patch</a></li>
+          <li><a href="#manual">Manual</a></li>
+        </ul>
+      </nav>
+    </div>
+    <dialog class="lightbox" aria-label="Enlarged manual figure">
+      <form method="dialog"><button type="submit" autofocus>Close image</button></form>
+      <img alt="">
+    </dialog>
+  </body>
+</html>

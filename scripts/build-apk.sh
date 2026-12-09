@@ -40,8 +40,9 @@ fi
 javac --release 8 -encoding UTF-8 -classpath "$android" -d "$work/classes" "$root"/src/com/s3g/fizr/*.java
 jar cf "$work/classes.jar" -C "$work/classes" .
 "$tools/d8" --min-api 28 --lib "$android" --output "$work/dex" "$work/classes.jar"
-"$tools/aapt2" link --manifest "$root/AndroidManifest.xml" -I "$android" -A "$work/assets" \
-    --min-sdk-version 28 --target-sdk-version 34 --version-code 1 --version-name 0.1.0 -o "$work/fizr.apk"
+"$tools/aapt2" compile --dir "$root/res" -o "$work/resources.zip"
+"$tools/aapt2" link -R "$work/resources.zip" --manifest "$root/AndroidManifest.xml" -I "$android" -A "$work/assets" \
+    --min-sdk-version 28 --target-sdk-version 34 --version-code 18 --version-name 0.5.7 -o "$work/fizr.apk"
 cp "$work/dex/classes.dex" "$work/"
 cp "$native/libfizr.so" "$work/lib/arm64-v8a/"
 for strip in "$ndk"/toolchains/llvm/prebuilt/*/bin/llvm-strip; do
