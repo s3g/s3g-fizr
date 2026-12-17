@@ -9,7 +9,9 @@ final class FizrState {
     static final int MOTION = ROUTES, NODE = MOTION + ROUTES, GLOBAL = NODE + STRIDE * NODES;
     static final int OUT = GLOBAL, REGEN = OUT + 1, DEPTH = OUT + 2, RATE = OUT + 3;
     static final int SHAPE = OUT + 4, HOLD = OUT + 5, RESPONSE = OUT + 6, FAST = OUT + 7;
-    static final int PAN_ROTATION = OUT + 8, PAN_MODE = OUT + 9, PAN_SLOT = OUT + 10, COUNT = PAN_SLOT + NODES;
+    static final int PAN_ROTATION = OUT + 8, PAN_MODE = OUT + 9, PAN_SLOT = OUT + 10;
+    static final int PAN_END = PAN_SLOT + NODES, MUTE = PAN_END, SOLO = MUTE + NODES;
+    static final int FILTER = SOLO + NODES, CUTOFF = FILTER + 1, WET = FILTER + 2, COUNT = WET + 1;
     static final int KIND = 0, LEVEL = 1, DRIVE = 2, TUNE = 3, MATERIAL = 4;
     static final int PHASE = ROUTES, METER = PHASE + 1, MASTER = METER + NODES, READOUT = MASTER + 2;
     static final String[] ENGINES = {"CIRCUIT", "FISSURE", "SHIFT", "RING"};
@@ -28,6 +30,8 @@ final class FizrState {
             value[node(index, TUNE)] = (index - 4) * 9;
             value[node(index, MATERIAL)] = 52;
         }
+        value[CUTOFF] = 65;
+        value[WET] = 100;
         value[OUT] = 33;
         value[REGEN] = 61;
         value[DEPTH] = 43;
@@ -82,7 +86,9 @@ final class FizrState {
         if (index == RESPONSE) return RESPONSES.length - 1;
         if (index == HOLD || index == FAST || index == PAN_MODE) return 1;
         if (index == PAN_ROTATION) return 359;
-        if (index >= PAN_SLOT) return NODES - 1;
+        if (index >= PAN_SLOT && index < PAN_END) return NODES - 1;
+        if (index >= MUTE && index < FILTER) return 1;
+        if (index == FILTER) return 2;
         if (index >= NODE && index < GLOBAL && (index - NODE) % STRIDE == KIND) return ENGINES.length - 1;
         return 100;
     }
@@ -154,10 +160,10 @@ final class FizrState {
         if (data == null) return state;
         String[] items = data.split(",", -1);
         int size = items.length - 1;
-        if ((size != COUNT && size != PAN_ROTATION && size != RESPONSE) || !items[0].equals("1")) return state;
+        if ((size != COUNT && size != PAN_END && size != PAN_ROTATION && size != RESPONSE) || !items[0].equals("1")) return state;
         try {
             for (int i = 0; i < size; i++) state.set(i, Integer.parseInt(items[i + 1]));
-            if (size < COUNT) state.value[PAN_MODE] = 0;
+            if (size < PAN_END) state.value[PAN_MODE] = 0;
             int occupied = 0;
             for (int i = 0; i < NODES; i++) occupied |= 1 << state.value[PAN_SLOT + i];
             if (occupied != (1 << NODES) - 1) state.resetPan();

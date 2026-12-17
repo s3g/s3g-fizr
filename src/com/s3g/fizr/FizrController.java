@@ -40,6 +40,18 @@ final class FizrController {
             return true;
         }
         if (!app.matrixFocus) return false;
+        if (app.meterSurface || app.mixerOpen) {
+            if (down && (code == KEYCODE_DPAD_LEFT || code == KEYCODE_DPAD_RIGHT)) {
+                if (app.mixerOpen) app.selectNode(Math.max(0, Math.min(NODES - 1, app.node + (code == KEYCODE_DPAD_RIGHT ? 1 : -1))));
+                else app.setMeterMix(code == KEYCODE_DPAD_RIGHT);
+            } else if (app.mixerOpen && first && code == KEYCODE_BUTTON_B) app.setMixerOpen(false);
+            else if (app.mixerOpen && down && (code == KEYCODE_DPAD_UP || code == KEYCODE_DPAD_DOWN)) {
+                int param = node(app.node, LEVEL);
+                app.edit(param, app.touchValue(param) + (code == KEYCODE_DPAD_UP ? 1 : -1), true);
+            }
+            return code == KEYCODE_BUTTON_A || code == KEYCODE_BUTTON_B || code == KEYCODE_BUTTON_X || code == KEYCODE_BUTTON_Y
+                    || code == KEYCODE_DPAD_UP || code == KEYCODE_DPAD_DOWN || code == KEYCODE_DPAD_LEFT || code == KEYCODE_DPAD_RIGHT;
+        }
         int paint;
         switch (code) {
             case KEYCODE_DPAD_LEFT: case KEYCODE_DPAD_RIGHT:
@@ -47,7 +59,7 @@ final class FizrController {
                 if (down) move(code);
                 return true;
             case KEYCODE_BUTTON_Y:
-                if (first) app.setTools(app.trim, !app.editMotion);
+                if (first) app.setEditMotion(!app.editMotion);
                 return true;
             case KEYCODE_BUTTON_A: paint = PAINT; break;
             case KEYCODE_BUTTON_B: paint = INVERT; break;
@@ -98,8 +110,9 @@ final class FizrController {
         hatY = y;
         if (!app.matrixFocus) return true;
 
+        if (app.meterSurface || app.mixerOpen) return true;
         trimSpeed = velocity(-event.getAxisValue(MotionEvent.AXIS_Y));
-        boolean showPad = !app.analysisVisible();
+        boolean showPad = !app.panVisible();
         gainSpeed = showPad ? velocity(event.getAxisValue(MotionEvent.AXIS_Z)) : 0;
         weightSpeed = showPad ? velocity(-event.getAxisValue(MotionEvent.AXIS_RZ)) : 0;
         if (trimSpeed == 0) trimFraction = 0;
@@ -116,7 +129,7 @@ final class FizrController {
     }
 
     private void hat(int direction, FizrPanel panel) {
-        if (app.matrixFocus) move(direction);
+        if (app.matrixFocus) key(new KeyEvent(ACTION_DOWN, direction));
         else if (panel != null) panel.navigate(new KeyEvent(ACTION_DOWN, direction));
     }
 

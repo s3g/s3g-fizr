@@ -77,6 +77,9 @@ public final class PatchCheck {
             throw new AssertionError("Pan order persistence");
         }
         String[] fields = patch.encode().split(",");
+        FizrState old = decode(String.join(",", Arrays.copyOf(pan.encode().split(","), PAN_END+1)));
+        if (old.value[PAN_MODE] != 1 || old.value[PAN_ROTATION] != 270 || old.value[PAN_SLOT+1] != 5
+                || old.value[FILTER] != 0 || old.value[MUTE] != 0) throw new AssertionError("Legacy ring or filter migration");
         for (int length : new int[]{RESPONSE, PAN_ROTATION}) {
             String legacy = String.join(",", Arrays.copyOf(fields, length + 1));
             FizrState migrated = decode(legacy);
@@ -98,13 +101,28 @@ public final class PatchCheck {
         if (!score.assign(0, 0) || !score.assign(1, 3) || score.assign(2, 1)) throw new AssertionError("Sequence scene references");
         if (score.fadeAt[0] != score.liveFade) throw new AssertionError("New scenes do not inherit the crossfade");
         score.fadeAt[1] = 77;
+        if (!score.move(1, 0) || score.sceneAt[0] != 3 || score.fadeAt[0] != 77
+                || score.move(0, -1) || score.move(1, 2) || !score.move(0, 1))
+            throw new AssertionError("Reordering must carry the scene and its entry fade together");
         score.clips[3].length = 800;
         score.clips[3].record(0, 512, -1, -37, -60);
+        score.names[3] = "ø | ~ patch";
+        score.scenes[3].set(FILTER, 2);
+        score.scenes[3].set(CUTOFF, 38);
+        score.scenes[3].set(SOLO+2, 1);
         FizrScore restored = FizrScore.decode(score.encode());
+        if (!score.names[3].equals(restored.title(3)) || restored.scenes[3].value[SOLO+2] != 1
+                || restored.scenes[3].value[FILTER] != 2 || restored.scenes[3].value[CUTOFF] != 38)
+            throw new AssertionError("Named scene mixer and filter recall");
+        FizrScore library = FizrScore.decode(score.encode());
+        library.delete(3);
+        if (library.length != 1 || library.sceneAt[0] == 3 || library.scenes[3] != null
+                || !library.clips[3].lanes.isEmpty() || library.names[3] != null)
+            throw new AssertionError("Deleted scene still referenced");
         if (!restored.encode().equals(score.encode()) || restored.firstEmpty() != 1
                 || restored.clips[3].length != 800 || restored.clips[3].lanes.get(0).get(512) != -60
                 || FizrScore.milliseconds(restored.liveFade) != 625) throw new AssertionError("Scene library recall");
-        String previous = score.encode().replaceFirst("3\\|640\\|225\\|", "1|640|").replaceAll("~[^|]*", "");
+        String previous = score.encode().replaceFirst("4\\|640\\|225\\|", "1|640|").replaceAll("~[^|]*", "");
         if (FizrScore.decode(previous).length != score.length) throw new AssertionError("Legacy score migration");
         float[] audio = new float[FizrScore.PACKED_SIZE];
         restored.pack(audio);
@@ -188,6 +206,20 @@ public final class PatchCheck {
                 || !restored.wires || restored.trim || !restored.mod || !restored.padEditsRoute) {
             throw new AssertionError("Project did not restore performance state");
         }
+        String oldPatch = String.join(",", Arrays.copyOf(score.scenes[2].encode().split(","), PAN_END+1));
+        String[] oldScore = {"3", "440", "100", "", "", oldPatch + "~" + score.clips[2].encode(),
+                "", "", "", "", "", "2,100"};
+        byte[] payload = (oldPatch + "\n" + String.join("|", oldScore) + "\n2,-63,45,9,1,0,1,1")
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        java.util.zip.CRC32 checksum = new java.util.zip.CRC32();
+        checksum.update(payload);
+        java.nio.ByteBuffer legacy = java.nio.ByteBuffer.allocate(16 + payload.length);
+        legacy.putInt(0x46495a52).putInt(1).putInt(payload.length).put(payload).putInt((int)checksum.getValue());
+        FizrProject migrated = FizrProject.read(new ByteArrayInputStream(legacy.array()));
+        if (migrated.scene != 2 || migrated.score.length != 1 || migrated.patch.value[PAN_ROTATION] != 95 ||
+                migrated.score.scenes[2].value[PAN_ROTATION] != 95 || migrated.score.scenes[2].value[FILTER] != 0 ||
+                !migrated.score.clips[2].encode().equals(score.clips[2].encode()))
+            throw new AssertionError("Prior project lost its ring, sequence or clip");
         bytes[50] ^= 1;
         try {
             FizrProject.read(new ByteArrayInputStream(bytes));

@@ -1,33 +1,28 @@
 package com.s3g.fizr;
 
-import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
-import android.view.View;
 
 import static com.s3g.fizr.FizrState.*;
 import static com.s3g.fizr.FizrStyle.*;
 
-final class FizrMeterView extends View {
+final class FizrNodeMeters {
     private static final int[] MARKS = {-48, -24, -12, 0};
     private final FizrActivity app;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final String[] nodeNames = new String[NODES];
 
-    FizrMeterView(Context context, FizrActivity app) {
-        super(context);
+    FizrNodeMeters(FizrActivity app) {
         this.app = app;
-        setMinimumHeight(dp(context, 184));
-        setContentDescription("Peak level meters for eight nodes and the stereo output.");
         for (int i = 0; i < NODES; i++) nodeNames[i] = "N" + (i + 1);
     }
 
-    @Override protected void onDraw(Canvas c) {
-        float scale = Math.min(getWidth() / 480f, getHeight() / 184f);
+    void drawBars(Canvas c, float availableWidth, float availableHeight) {
+        float scale = Math.min(availableWidth / 480f, availableHeight / 184f);
         int save = c.save();
         c.scale(scale, scale);
-        float width = getWidth() / scale;
-        float spacing = Math.min(43, (getHeight() / scale - 26) / 9);
+        float width = availableWidth / scale;
+        float spacing = Math.min(43, (availableHeight / scale - 26) / 9);
         float from = 110, to = width - 58, extent = to - from;
         paint.setStrokeWidth(1);
         for (int mark : MARKS) {
@@ -65,7 +60,7 @@ final class FizrMeterView extends View {
     }
 
     private void text(Canvas c, String value, float x, float y, int color, boolean strong, Paint.Align align) {
-        paint.setTypeface(mono(getContext(), strong));
+        paint.setTypeface(mono(app, strong));
         paint.setTextAlign(align);
         paint.setTextSize(12);
         paint.setColor(color);

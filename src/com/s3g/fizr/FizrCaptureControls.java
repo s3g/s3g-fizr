@@ -111,14 +111,14 @@ final class FizrCaptureControls {
     private final Snapshot snapshot = new Snapshot();
     private final int railWidth, height;
 
-    FizrCaptureControls(State state, int railWidth, int height) {
+    FizrCaptureControls(State state, int railWidth, int height, Typeface labels) {
         this.state = state;
         this.railWidth = railWidth;
         this.height = height;
         bitmap = Bitmap.createBitmap(railWidth * 2, height, Bitmap.Config.ARGB_8888);
         canvas = new Canvas(bitmap);
         paint.setTextAlign(Paint.Align.CENTER);
-        paint.setTypeface(Typeface.create("monospace", Typeface.NORMAL));
+        paint.setTypeface(labels);
     }
 
     boolean update() {

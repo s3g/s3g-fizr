@@ -28,21 +28,22 @@
         <h1>Projects and performances</h1>
         <p class="lead">Save the working patch, scenes, sequence, and clips as a portable project. Capture the final mix or both displays and copy the takes to a computer.</p>
 
+        <p>Projects store the working patch, named scenes, their sequence and control clips together in a <code>.fizr</code> file. For an individual scene, use <strong>SCENES → LIBRARY</strong>.</p>
         <h2 id="folder">Link a folder</h2>
         <figure class="screen">
           <a class="figure-link" href="images/projects.webp">
-            <img src="images/projects.webp" width="1240" height="1080" alt="PROJECT page with Set Folder, Save Current, Save As, Open, and the three recording modes." loading="lazy" decoding="async">
+            <img src="images/projects.webp" width="1240" height="1080" alt="Setup’s Files page showing the folder, project and transfer controls." loading="lazy" decoding="async">
           </a>
           <figcaption>Project files and performance takes share the Documents library.</figcaption>
         </figure>
         <ol>
-          <li>Open <strong>PROJECT → SET FOLDER</strong>.</li>
+          <li>Open <strong>SETUP → FILES → APP FOLDER</strong>.</li>
           <li>Choose <strong>Documents</strong> in Android Files and tap <strong>Use this folder</strong>.</li>
           <li>FIZR creates <code>Documents/s3g FIZR/Projects</code> and <code>Documents/s3g FIZR/Recordings</code>.</li>
         </ol>
 
         <h2 id="save">Save and reopen a project</h2>
-        <p><strong>OPEN</strong> lists the <code>.fizr</code> projects in the linked folder. The <strong>CURRENT</strong> line shows the file you opened or last saved.</p>
+        <p><strong>LOAD PROJECT</strong> lists the <code>.fizr</code> projects in the linked folder. Find these controls under <strong>SETUP → FILES</strong>. The <strong>CURRENT</strong> line shows the file you opened or last saved.</p>
         <p><strong>SAVE CURRENT</strong> updates that file. On the first save, it asks for a name. <strong>SAVE AS</strong> creates a separate named copy and makes it the current project.</p>
         <p>Keep the project file when moving between devices or changing APK signing keys. It contains the working patch, all scenes, the sequence, control clips, pan, and patch editing settings. Copy a <code>.fizr</code> file into <code>Projects</code> on the other device to open it there.</p>
 
@@ -57,11 +58,11 @@
           </tbody>
         </table>
         </div>
-        <p>Choose a mode on <strong>PROJECT</strong> and press <strong>STOP TAKE</strong> from any page when finished. The MP4 modes capture FIZR’s app views. The square layout shows the live buttons and sticks beside the lower panel.</p>
+        <p>Open <strong>SETUP → RECORD</strong> and choose a format to start a take. You can keep performing on other pages. Return to <strong>SETUP → RECORD</strong> and press <strong>STOP TAKE</strong> to finish. The MP4 modes capture FIZR’s app views. The square layout shows the live buttons and sticks beside the lower panel.</p>
         <p>With a linked folder, completed takes appear in <code>Recordings</code>. If you recorded before linking it, choose the folder and then tap <strong>COPY TAKES</strong>.</p>
 
         <h2 id="web-transfer">Web transfer</h2>
-        <p>Use <strong>PROJECT → WEB TRANSFER</strong> to send or download <code>.fizr</code> projects, stereo WAVs, and MP4 recordings in a browser.</p>
+        <p>Use <strong>SETUP → FILES → WEB TRANSFER</strong> to send or download <code>.fizr</code> projects, stereo WAVs, and MP4 recordings in a browser.</p>
         <ol>
           <li>For <strong>WI-FI</strong>, put the Thor and your computer on the same Wi-Fi network. Open the address shown on the Thor.</li>
           <li>For <strong>USB</strong>, connect the Thor with a data cable, turn on USB debugging, and approve the computer on the Thor. With Python 3 and <code>adb</code> (Android Platform Tools) installed, run this from the FIZR repository.</li>
@@ -69,7 +70,7 @@
         <pre><code>python3 scripts/usb-share.py</code></pre>
         <p>The script opens <code>http://127.0.0.1:8767/</code>. If you already have <code>adb</code> and prefer to set up forwarding directly, run <code>adb -d forward --no-rebind tcp:8767 tcp:37355</code> and open the same address.</p>
         <p>Enter the eight-digit pairing code shown on the Thor. Use <strong>Download</strong> next to a project or recording. Finished takes on the device are available even before you link a folder.</p>
-        <p>Link a folder with <strong>SET FOLDER</strong> to receive files. In the browser, choose one or more files and press <strong>Send</strong>. Projects go to <code>Projects</code> and recordings go to <code>Recordings</code>. A matching filename gets a numbered copy. On the Thor, use <strong>OPEN</strong> to load an uploaded project.</p>
+        <p>Link a folder with <strong>APP FOLDER</strong> to receive files. In the browser, choose one or more files and press <strong>Send</strong>. Projects go to <code>Projects</code> and recordings go to <code>Recordings</code>. A matching filename gets a numbered copy. On the Thor, use <strong>OPEN</strong> to load an uploaded project.</p>
         <p><strong>DONE</strong> closes the pairing dialog so you can keep playing. Sharing ends when you press <strong>STOP SHARING</strong> or leave FIZR. Wi-Fi transfer uses local HTTP, so use it on a network you trust. To remove the USB forward from the computer, run <code>python3 scripts/usb-share.py --close</code>.</p>
 
         <h2 id="copy">Copy to a computer</h2>

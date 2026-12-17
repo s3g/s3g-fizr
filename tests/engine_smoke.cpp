@@ -38,6 +38,46 @@ Patch starter(int octave = 0) {
     return patch;
 }
 
+void checkMonitorMix(int rate) {
+    Engine dry, processed;
+    WireScope scopeA, scopeB;
+    scopeA.prepare(rate);
+    scopeB.prepare(rate);
+    auto patch = starter();
+    dry.prepare(rate);
+    processed.prepare(rate);
+    dry.startScene(patch);
+    processed.startScene(patch);
+    std::array<float, 512> a{}, b{};
+    auto render = [&] {
+        dry.render(a.data(), 256, true, &scopeA);
+        processed.render(b.data(), 256, true, &scopeB);
+    };
+    render();
+    assert(a == b);
+    patch[Filter] = 1;
+    patch[Cutoff] = .15f;
+    patch[Wet] = 1;
+    processed.setPatch(patch);
+    for (int i = 0; i < 40; ++i) render();
+    assert(a != b);
+    patch[Filter] = 2;
+    processed.setPatch(patch);
+    for (int i = 0; i < 40; ++i) render();
+    patch[Solo + 3] = 1;
+    patch[Mute + 3] = 1;
+    processed.setPatch(patch);
+    for (int i = 0; i < rate / 256; ++i) render();
+    for (auto sample : b) assert(std::abs(sample) < .00001f);
+    ScopeFrame wiresA{}, wiresB{};
+    assert(scopeA.read(wiresA) && scopeB.read(wiresB) && wiresA == wiresB);
+    assert(std::any_of(wiresA.begin(), wiresA.end(), [](float sample){ return std::abs(sample) > .0001f; }));
+    patch[Mute + 3] = 0;
+    processed.setPatch(patch);
+    for (int i = 0; i < 25; ++i) render();
+    assert(std::any_of(b.begin(), b.end(), [](float sample){ return std::abs(sample) > .00001f; }));
+}
+
 void checkWireScope(int rate) {
     Engine network, reference;
     WireScope scope;
@@ -196,6 +236,32 @@ void checkSceneTiming(int rate) {
         render(period);
         assert(player.step() == (i + 1) % 3);
     }
+
+    player.rewind();
+    render(period / 2);
+    SequencePause hold;
+    hold.prepare(rate);
+    std::array<float, 256> block;
+    const int edge = rate / 250;
+    for (int i = 0; i < period * 2; i += 128) {
+        block.fill(1.f);
+        int audible = hold.renderFrames(128, true);
+        render(audible);
+        hold.apply(block.data(), 128, true);
+        for (int t = 0; t < 128; t++) {
+            const float expected = static_cast<float>(std::max(0, edge - i - t - 1)) / edge;
+            assert(std::abs(block[t * 2] - expected) < .00001f);
+        }
+        assert(player.step() == 0);
+    }
+    render(period - period / 2 - edge);
+    assert(player.step() == 0);
+    render(1);
+    assert(player.step() == 1);
+    assert(hold.renderFrames(128, false) == 128);
+    block.fill(1.f);
+    hold.apply(block.data(), 128, false);
+    assert(block.front() > 0 && block.front() < .01f && block.back() > block.front());
 
     // A new scene never interrupts all three layers at once during a live overlap.
     SceneMixer live;
@@ -485,6 +551,7 @@ int main() {
     checkRingPan();
     for (int rate : {48000, 96000}) {
         checkAnalysisTap(rate);
+        checkMonitorMix(rate);
         checkWireScope(rate);
         checkCrossfade(rate);
         checkSceneTiming(rate);

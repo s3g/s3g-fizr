@@ -22,11 +22,11 @@ on the Thor. To build your own APK, follow the [build instructions](docs/buildin
 
 Press **RUN** or **Start** to seed the network. Set the XY brush and paint the
 matrix, or drag from a source to a destination in **WIRES**. **L1** strikes the
-selected node and **R1** fractures it. **L2** toggles the spectrogram and stereo
-meters, and **R2** switches D-pad focus between the matrix and the lower panel.
+selected node and **R1** fractures it. **L2** switches between Meters and your last Grid or Wires surface, and **R2** switches D-pad focus between the matrix and the lower panel.
 
-Store patches and control clips under **SCENES**. Use **PROJECT** to save a
-`.fizr` file or record a take. **PROJECT → WEB TRANSFER** sends projects and
+Open **MIX** for the eight strips and **MIX → PAN** to rotate the stereo ring.
+**FX → FILTER** processes the stereo mix. Store patches and control clips under **SCENES**. Use **SETUP → FILES** to save a
+`.fizr` file and **SETUP → RECORD** to record a take. **FILES → WEB TRANSFER** sends projects and
 WAV or MP4 recordings between the Thor and a computer over Wi-Fi or USB.
 See [Web transfer](docs/projects.html#web-transfer).
 

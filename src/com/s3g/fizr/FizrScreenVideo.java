@@ -102,7 +102,8 @@ final class FizrScreenVideo implements AutoCloseable {
             upper = new Feed(source.upper, source.upperBounds, source.upperWidth, source.upperHeight);
             if (source.lower != null) {
                 lower = new Feed(source.lower, source.lowerBounds, source.lowerWidth, source.lowerHeight);
-                rails = new FizrCaptureControls(source.controls, source.railWidth, source.lowerHeight);
+                rails = new FizrCaptureControls(source.controls, source.railWidth, source.lowerHeight,
+                        FizrStyle.mono(source.upper.getContext(), true));
                 railTexture = createTexture(GLES20.GL_TEXTURE_2D);
                 rails.update();
                 GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, rails.bitmap, 0);

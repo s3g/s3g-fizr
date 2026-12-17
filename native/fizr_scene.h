@@ -335,6 +335,29 @@ private:
     float output_ = 0, peak_ = 0, limit_ = 1, release_ = .001f;
 };
 
+// Ramp only the transport edges. Once silent, the callback can leave the scene
+// clock, feedback networks and clip playheads at the exact frame to resume.
+class SequencePause {
+public:
+    void prepare(int rate) noexcept { length_ = level_ = std::max(1, rate / 250); }
+    int renderFrames(int frames, bool paused) const noexcept {
+        return paused ? std::min(frames, level_) : frames;
+    }
+    void apply(float* stereo, int frames, bool paused) noexcept {
+        if (!paused && level_ == length_) return;
+        int edge = std::min(frames, paused ? level_ : length_ - level_);
+        for (int i = 0; i < edge; i++) {
+            level_ += paused ? -1 : 1;
+            float gain = static_cast<float>(level_) / length_;
+            stereo[i * 2] *= gain;
+            stereo[i * 2 + 1] *= gain;
+        }
+        if (paused) std::fill(stereo + edge * 2, stereo + frames * 2, 0.f);
+    }
+private:
+    int level_ = 1, length_ = 1;
+};
+
 class ScenePlayer {
 public:
     void prepare(int rate) noexcept {
@@ -353,22 +376,27 @@ public:
 
     bool ready() const noexcept { return program_.length > 0; }
     int step() const noexcept { return step_; }
+    int triggeredSlot() const noexcept { return triggeredSlot_; }
 
     void rewind() noexcept {
         step_ = -1;
         untilNext_ = 0.;
+        triggeredSlot_ = -1;
     }
 
     void render(SceneMixer& mixer, float* stereo, int frames, float output, WireScope* scope = nullptr) noexcept {
         mixer.setOutput(output);
         while (frames > 0) {
             if (untilNext_ <= 0.) {
+                const bool start = step_ < 0;
                 step_ = (step_ + 1) % program_.length;
                 const SceneStep& step = program_.steps[step_];
+                triggeredSlot_ = step.slot;
                 untilNext_ += period_;
                 const int fade = static_cast<int>((static_cast<int64_t>(step.fadeMs) * rate_ + 500) / 1000);
                 const int twoSteps = static_cast<int>(std::ceil(untilNext_ + period_));
                 mixer.recall(step.patch, std::min(fade, twoSteps), step.slot);
+                if (start && mixer.playingClipSlot() == step.slot) mixer.restartClip();
             }
             const int available = static_cast<int>(std::ceil(untilNext_));
             const int count = std::min(frames, available);
@@ -381,7 +409,7 @@ public:
 
 private:
     SceneProgram program_{};
-    int rate_ = 48000, step_ = -1;
+    int rate_ = 48000, step_ = -1, triggeredSlot_ = -1;
     double period_ = 48000., untilNext_ = 0.;
 };
 

@@ -1,20 +1,33 @@
 package com.s3g.fizr;
 
 import java.util.Arrays;
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 
 final class FizrScore {
     static final int SCENES = 8, STEPS = 16;
     static final int RATE_MAX = 880, FADE_MAX = 1000;
     static final int PACKED_SIZE = 2 + STEPS * (2 + FizrState.COUNT);
 
+    static final int DEFAULT_RATE = 400, DEFAULT_FADE = 100;
     final FizrState[] scenes = new FizrState[SCENES];
+    final String[] names = new String[SCENES];
     final FizrClip[] clips = new FizrClip[SCENES];
     final int[] sceneAt = new int[STEPS];
     final int[] fadeAt = new int[STEPS];
-    int length, rate = 400, liveFade = 100;
+    int length, rate = DEFAULT_RATE, liveFade = DEFAULT_FADE;
 
     FizrScore() {
         for (int i = 0; i < SCENES; i++) clips[i] = new FizrClip();
+    }
+
+    String title(int slot) { return names[slot] == null ? "Scene " + (slot + 1) : names[slot]; }
+
+    void delete(int slot) {
+        for (int step = length - 1; step >= 0; step--) if (sceneAt[step] == slot) remove(step);
+        scenes[slot] = null;
+        names[slot] = null;
+        clips[slot] = new FizrClip();
     }
 
     int firstEmpty() {
@@ -28,12 +41,22 @@ final class FizrScore {
     }
 
     boolean assign(int step, int scene) {
-        if (step < 0 || step >= STEPS || step > length || scenes[scene] == null) return false;
+        if (step < 0 || step >= STEPS || step > length || scene < 0 || scene >= SCENES || scenes[scene] == null) return false;
         if (step == length) {
             fadeAt[step] = liveFade;
             length++;
         }
         sceneAt[step] = scene;
+        return true;
+    }
+
+    boolean move(int from, int to) {
+        if (from < 0 || from >= length || to < 0 || to >= length || Math.abs(from - to) != 1) return false;
+        int scene = sceneAt[from], fade = fadeAt[from];
+        sceneAt[from] = sceneAt[to];
+        fadeAt[from] = fadeAt[to];
+        sceneAt[to] = scene;
+        fadeAt[to] = fade;
         return true;
     }
 
@@ -67,10 +90,14 @@ final class FizrScore {
     }
 
     String encode() {
-        StringBuilder text = new StringBuilder("3|").append(rate).append('|').append(liveFade);
+        StringBuilder text = new StringBuilder("4|").append(rate).append('|').append(liveFade);
         for (int slot = 0; slot < SCENES; slot++) {
             text.append('|');
-            if (scenes[slot] != null) text.append(scenes[slot].encode()).append('~').append(clips[slot].encode());
+            if (scenes[slot] != null) {
+                text.append(scenes[slot].encode()).append('~').append(clips[slot].encode());
+                if (names[slot] != null) text.append('~').append(Base64.getUrlEncoder().withoutPadding()
+                        .encodeToString(names[slot].getBytes(StandardCharsets.UTF_8)));
+            }
         }
         for (int step = 0; step < length; step++) {
             text.append('|').append(sceneAt[step]).append(',').append(fadeAt[step]);
@@ -82,7 +109,8 @@ final class FizrScore {
         FizrScore score = new FizrScore();
         if (text == null) return score;
         String[] parts = text.split("\\|", -1);
-        boolean hasClips = parts[0].equals("3");
+        boolean hasNames = parts[0].equals("4");
+        boolean hasClips = hasNames || parts[0].equals("3");
         boolean hasLiveFade = hasClips || parts[0].equals("2");
         int firstScene = hasLiveFade ? 3 : 2, firstStep = firstScene + SCENES;
         if (parts.length < firstStep || parts.length > firstStep + STEPS
@@ -95,7 +123,11 @@ final class FizrScore {
                 if (stored.isEmpty()) continue;
                 int divider = hasClips ? stored.indexOf('~') : -1;
                 score.scenes[slot] = FizrState.decode(divider < 0 ? stored : stored.substring(0, divider));
-                if (divider >= 0) score.clips[slot] = FizrClip.decode(stored.substring(divider + 1));
+                if (divider >= 0) {
+                    int name = hasNames ? stored.indexOf('~', divider + 1) : -1;
+                    score.clips[slot] = FizrClip.decode(stored.substring(divider + 1, name < 0 ? stored.length() : name));
+                    if (name >= 0) score.names[slot] = new String(Base64.getUrlDecoder().decode(stored.substring(name + 1)), StandardCharsets.UTF_8);
+                }
             }
             for (int i = firstStep; i < parts.length; i++) {
                 String[] step = parts[i].split(",", -1);
@@ -107,7 +139,7 @@ final class FizrScore {
                 }
             }
             return score;
-        } catch (NumberFormatException failure) {
+        } catch (IllegalArgumentException failure) {
             return new FizrScore();
         }
     }

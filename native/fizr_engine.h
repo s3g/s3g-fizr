@@ -17,7 +17,8 @@ inline constexpr int GlobalOffset = NodeOffset + Nodes * NodeStride;
 inline constexpr int Level = GlobalOffset, Regen = Level + 1, Depth = Level + 2, Rate = Level + 3;
 inline constexpr int Shape = Level + 4, Hold = Level + 5, Response = Level + 6, Fast = Level + 7;
 inline constexpr int PanRotation = Level + 8, PanMode = Level + 9, PanSlot = Level + 10;
-inline constexpr int Parameters = PanSlot + Nodes;
+inline constexpr int Mute = PanSlot + Nodes, Solo = Mute + Nodes;
+inline constexpr int Filter = Solo + Nodes, Cutoff = Filter + 1, Wet = Filter + 2, Parameters = Wet + 1;
 inline constexpr int MeterOffset = Routes + 1, AudioMeters = MeterOffset + Nodes, Readout = AudioMeters + 2;
 inline constexpr float Tau = 6.28318530718f;
 using Patch = std::array<float, Parameters>;
@@ -158,6 +159,7 @@ public:
     void resetSignal() noexcept {
         routeFades_.fill({});
         renderFrame_ = 0;
+        filterMemory_.fill(0);
         returns_.fill(0);
         peak_.fill(0);
         masterPeak_ = runGain_ = leftDc_ = rightDc_ = previousL_ = previousR_ = 0;
@@ -166,6 +168,8 @@ public:
 
     void render(float* output, int frames, bool running, WireScope* scope = nullptr) noexcept {
         const float targetRun = running ? 1.f : 0.f;
+        const bool filterActive = targetLow_ > 0 || targetHigh_ > 0 || lowMix_ > .000001f || highMix_ > .000001f;
+        if (!filterActive) lowMix_ = highMix_ = 0.f;
         for (int frame = 0; frame < frames; ++frame) {
             runGain_ += (targetRun - runGain_) * smooth_;
             if (!running && runGain_ < .000025f) {
@@ -210,8 +214,16 @@ public:
             previousL_ = left;
             previousR_ = right;
             outputLevel_ += (masterLevel_ - outputLevel_) * smooth_;
-            const float l = outputLevel_ * runGain_ * leftDc_;
-            const float r = outputLevel_ * runGain_ * rightDc_;
+            float fxL = leftDc_, fxR = rightDc_;
+            if (filterActive) {
+                filterPole_ += (targetPole_ - filterPole_) * smooth_;
+                lowMix_ += (targetLow_ - lowMix_) * smooth_;
+                highMix_ += (targetHigh_ - highMix_) * smooth_;
+                fxL = filter(fxL, filterMemory_[0]);
+                fxR = filter(fxR, filterMemory_[1]);
+            }
+            const float l = outputLevel_ * runGain_ * fxL;
+            const float r = outputLevel_ * runGain_ * fxR;
             const float limit = .88f / std::max(.88f, std::max(std::abs(l), std::abs(r)));
             limiter_ = std::min(limit, limiter_ + (1.f - limiter_) * energySlew_);
             output[2 * frame] = l * limiter_;
@@ -378,7 +390,25 @@ private:
         }
     };
 
+    float filter(float input, float& memory) noexcept {
+        memory = flush(memory + filterPole_ * (input - memory));
+        return input + lowMix_ * (memory - input) - highMix_ * memory;
+    }
+
     void applyPatch(const Patch& next) noexcept {
+        const bool anySolo = std::any_of(next.begin() + Solo, next.begin() + Filter,
+                                         [](float value) { return value >= .5f; });
+        if (!configured_ || next[Cutoff] != patch_[Cutoff]) {
+            const float hz = std::min(rate_ * .45f, 35.f * std::exp2(9.f * next[Cutoff]));
+            targetPole_ = 1.f - std::exp(-Tau * hz / rate_);
+        }
+        targetLow_ = next[Filter] == 1.f ? next[Wet] : 0.f;
+        targetHigh_ = next[Filter] == 2.f ? next[Wet] : 0.f;
+        if (!configured_) {
+            lowMix_ = targetLow_;
+            highMix_ = targetHigh_;
+            filterPole_ = targetPole_;
+        }
         for (int dst = 0; dst < Nodes; ++dst) {
             const int node = NodeOffset + dst * NodeStride;
             targetPans_[dst] = nodePan(next, dst);
@@ -387,6 +417,8 @@ private:
             if (!configured_ || !std::equal(values, values + NodeStride, patch_.data() + node)) {
                 voices_[dst].configure(values, rate_);
             }
+            const bool audible = next[Mute + dst] < .5f && (!anySolo || next[Solo + dst] >= .5f);
+            voices_[dst].targetLevel = audible ? values[1] : 0.f;
         }
         configured_ = true;
         patch_ = next;
@@ -445,6 +477,8 @@ private:
     }
 
     Patch patch_{};
+    std::array<float, 2> filterMemory_{};
+    float lowMix_ = 0, highMix_ = 0, filterPole_ = 1, targetLow_ = 0, targetHigh_ = 0, targetPole_ = 1;
     bool configured_ = false;
     float gateSlew_ = .01f;
     std::array<StereoPan, Nodes> pans_{}, targetPans_{};

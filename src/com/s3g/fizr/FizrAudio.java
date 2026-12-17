@@ -39,6 +39,7 @@ final class FizrAudio implements AutoCloseable {
         program(handle, sequenceData);
     }
 
+    void holdSequence(boolean paused) { if (handle != 0) holdSequence(handle, paused); }
     void sequence(boolean enabled) { if (handle != 0) sequence(handle, enabled); }
     int readScene(float[] data) { return readScene(data, -1); }
     int readScene(float[] data, int slot) { return handle == 0 ? -1 : readScene(handle, data, slot); }
@@ -77,6 +78,7 @@ final class FizrAudio implements AutoCloseable {
     private static native void restartClip(long handle);
     private static native int clipTick(long handle);
     private static native void program(long handle, float[] input);
+    private static native void holdSequence(long handle, boolean paused);
     private static native void sequence(long handle, boolean enabled);
     private static native int readScene(long handle, float[] output, int slot);
     private static native void strike(long handle, int mask, boolean fracture);

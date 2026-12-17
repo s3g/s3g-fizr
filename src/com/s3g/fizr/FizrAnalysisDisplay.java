@@ -11,8 +11,8 @@ import static com.s3g.fizr.FizrStyle.*;
 
 final class FizrAnalysisDisplay {
     private static final int ROWS = 180;
-    private static final float LEFT = 29, RIGHT = 283, TOP = 49, BOTTOM = 493, WIDTH = 362;
-    private static final float METER_X = 314, METER_WIDTH = 19;
+    private static final float LEFT = 68, RIGHT = 752, TOP = 99, BOTTOM = 468, WIDTH = 928;
+    private static final float METER_X = 808, METER_WIDTH = 42;
     private static final int[] FREQUENCIES = {50, 200, 1000, 5000, 15000};
     private static final String[] FREQUENCY_LABELS = {"50", "200", "1k", "5k", "15k"};
     private static final int[] METER_MARKS = {0, -12, -24, -48};

@@ -30,7 +30,7 @@ final class FizrPanRing {
         int selected = armed >= 0 ? armed : app.node;
         double a = angle(selected);
         float x = CX + RADIUS * (float) Math.sin(a), y = CY - RADIUS * (float) Math.cos(a);
-        float right = ring ? .5f + .5f * (float) Math.sin(a) : .22f + .56f * selected / (NODES - 1);
+        float right = rightFraction(app, selected);
         line(canvas, x, y, LEFT, SPEAKERS, rayColor(1f - right), 1.4f);
         line(canvas, x, y, RIGHT, SPEAKERS, rayColor(right), 1.4f);
         speaker(canvas, LEFT, "L");
@@ -41,7 +41,7 @@ final class FizrPanRing {
             float nodeY = CY - RADIUS * (float) Math.cos(position);
             circle(canvas, nodeX, nodeY, selected == i, i == armed, i);
         }
-        text(canvas, "DRAG RING TO ROTATE  ·  DRAG NODE TO SWAP", CX, 511, DIM, 13);
+        if (app.helpers) text(canvas, "DRAG RING TO ROTATE  ·  DRAG NODE TO SWAP", CX, 511, DIM, 13);
     }
 
     private void circle(Canvas canvas, float x, float y, boolean selected, boolean source, int node) {
@@ -82,7 +82,14 @@ final class FizrPanRing {
         return ((36 + Math.round(level * 155)) << 24) | (HIT & 0xffffff);
     }
 
-    private double angle(int node) {
+    static float rightFraction(FizrActivity app, int node) {
+        if (app.displayedValue(PAN_MODE) == 0) return .22f + .56f * node / (NODES - 1);
+        return .5f + .5f * (float) Math.sin(angle(app, node));
+    }
+
+    private double angle(int node) { return angle(app, node); }
+
+    private static double angle(FizrActivity app, int node) {
         return Math.toRadians(app.displayedValue(PAN_ROTATION) + app.displayedValue(PAN_SLOT + node) * (360.0 / NODES));
     }
 

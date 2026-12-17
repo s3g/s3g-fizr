@@ -22,9 +22,13 @@ final class FizrPatchView extends View {
     private static final float PAD_CENTER_X = PAD_X + PAD_SIZE * .5f, PAD_CENTER_Y = PAD_Y + PAD_SIZE * .5f;
     private static final float PAD_REACH = PAD_SIZE * .5f - 12;
     private static final float MODE_X = 744, MODE_WIDTH = (DETAIL_RIGHT - MODE_X) * .5f;
+    private static final float MODE_TOP = 10, MODE_BOTTOM = 58, MODE_GAP = 4;
     private final FizrActivity app;
     private final FizrPanRing pan;
     private final FizrAnalysisDisplay analysis;
+    private final FizrCanvasButton brushTab, routeTab;
+    private final FizrUpperMix upperMix;
+    private final FizrNodeMeters nodeMeters;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path cable = new Path();
     private final Paint wirePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -44,7 +48,11 @@ final class FizrPatchView extends View {
     FizrPatchView(Context context, FizrActivity activity) {
         super(context);
         app = activity;
+        brushTab = FizrCanvasButton.tab(this, "BRUSH");
+        routeTab = FizrCanvasButton.tab(this, "ROUTE");
         pan = new FizrPanRing(activity);
+        upperMix = new FizrUpperMix(this, app);
+        nodeMeters = new FizrNodeMeters(app);
         analysis = new FizrAnalysisDisplay(context);
         wirePaint.setStyle(Paint.Style.STROKE);
         wirePaint.setStrokeJoin(Paint.Join.ROUND);
@@ -56,7 +64,7 @@ final class FizrPatchView extends View {
 
     void viewChanged() {
         finishGesture();
-        setContentDescription(app.wires ? "Feedback wires. Drag from source to destination."
+        setContentDescription(app.mixerOpen ? "Eight node mixer and stereo output" : app.meterSurface ? "Meters: nodes and stereo mix" : app.wires ? "Feedback wires. Drag from source to destination."
                 : "Feedback matrix. Sources are columns, destinations are rows.");
         invalidate();
     }
@@ -141,12 +149,17 @@ final class FizrPatchView extends View {
         int save = canvas.save();
         canvas.translate(left, top);
         canvas.scale(scale, scale);
+        if (app.mixerOpen || app.meterSurface) {
+            if (app.mixerOpen) upperMix.mixer(canvas, scale);
+            else upperMix.meters(canvas, analysis, nodeMeters, scale);
+            canvas.restoreToCount(save);
+            return;
+        }
         line(canvas, 543, 23, 543, 517, LINE, 1);
         if (app.wires) drawWires(canvas);
         else drawGrid(canvas);
         text(canvas, app.editMotion ? "MODULATION" : "GAIN", GRID_X, 531, DIM, 13, true);
-        if (app.analysisVisible()) analysis.draw(canvas, app.running, DETAIL_X);
-        else if (app.panVisible()) pan.draw(canvas);
+        if (app.panVisible()) pan.draw(canvas);
         else drawPad(canvas);
         canvas.restoreToCount(save);
         if (drawingFade) postInvalidateOnAnimation();
@@ -290,8 +303,8 @@ final class FizrPatchView extends View {
         int weight = app.padEditsRoute ? routeWeight : app.brushWeight;
         text(canvas, "S" + (route % NODES + 1) + " → D" + (route / NODES + 1),
                 DETAIL_X, 45, TEXT, 23, true);
-        modeButton(canvas, "BRUSH", MODE_X, !app.padEditsRoute);
-        modeButton(canvas, "ROUTE", MODE_X + MODE_WIDTH, app.padEditsRoute);
+        modeButton(canvas, brushTab, MODE_X, !app.padEditsRoute);
+        modeButton(canvas, routeTab, MODE_X + MODE_WIDTH, app.padEditsRoute);
         line(canvas, DETAIL_X, 60, DETAIL_RIGHT, 60, LINE, 1);
         String target = app.padEditsRoute ? "ROUTE" : "BRUSH";
         number(canvas, target + " GAIN", FizrState.signed(gain), DETAIL_X, color(gain));
@@ -320,7 +333,7 @@ final class FizrPatchView extends View {
         text(canvas, "GAIN", PAD_CENTER_X, PAD_Y + PAD_SIZE + 20, DIM, 12, false, Paint.Align.CENTER);
 
         line(canvas, DETAIL_X, 460, DETAIL_RIGHT, 460, LINE, 1);
-        text(canvas, "A  PAINT  B  INVERT  X  ERASE", DETAIL_X, 484, TEXT, 13, true);
+        if (app.helpers) text(canvas, "A  PAINT  B  INVERT  X  ERASE", DETAIL_X, 484, TEXT, 13, true);
         text(canvas, "Y  " + (app.editMotion ? "MOD" : "GAIN"), DETAIL_RIGHT, 484, HIT, 14, true, Paint.Align.RIGHT);
         String other = app.padEditsRoute ? "BRUSH" : "ROUTE";
         text(canvas, other + "  " + FizrState.signed(app.padEditsRoute ? app.brushGain : routeGain) + " GAIN   "
@@ -329,11 +342,9 @@ final class FizrPatchView extends View {
                 app.matrixFocus ? HIT : DIM, 12, false, Paint.Align.RIGHT);
     }
 
-    private void modeButton(Canvas canvas, String label, float x, boolean selected) {
-        float right = x + MODE_WIDTH - 2;
-        rect(canvas, x, 16, right, 54, PANEL);
-        stroke(canvas, x, 16, right, 54, selected ? HIT : LINE, 1);
-        text(canvas, label, (x + right) * .5f, 40, selected ? HIT : DIM, 14, true, Paint.Align.CENTER);
+    private void modeButton(Canvas canvas, FizrCanvasButton tab, float x, boolean selected) {
+        tab.selectTab(selected);
+        tab.draw(canvas, x, MODE_TOP, x + MODE_WIDTH - MODE_GAP, MODE_BOTTOM, scale, false);
     }
 
     private void number(Canvas canvas, String label, String value, float x, int color) {
@@ -417,10 +428,10 @@ final class FizrPatchView extends View {
     }
 
     @Override public boolean onTouchEvent(MotionEvent event) {
+        if (app.mixerOpen || app.meterSurface) return upperMix.touch(event, (event.getX()-left)/scale, (event.getY()-top)/scale, scale, top);
         int action = event.getActionMasked();
         if (action == MotionEvent.ACTION_DOWN) {
             float x = (event.getX() - left) / scale, y = (event.getY() - top) / scale;
-            if (app.analysisVisible() && x >= DETAIL_X) return false;
             if (app.panVisible() && x >= DETAIL_X) {
                 if (!pan.begin(x, y)) return false;
                 app.touchMatrix();
@@ -430,14 +441,15 @@ final class FizrPatchView extends View {
                 invalidate();
                 return true;
             }
-            if (x >= MODE_X && x <= DETAIL_RIGHT && y >= 10 && y <= 58) {
+            if (x >= MODE_X && x < DETAIL_RIGHT && y >= MODE_TOP && y < MODE_BOTTOM) {
+                float buttonLeft = x < MODE_X + MODE_WIDTH ? MODE_X : MODE_X + MODE_WIDTH;
+                if (x >= buttonLeft + MODE_WIDTH - MODE_GAP) return false;
                 app.touchMatrix();
                 app.setPadEditsRoute(x >= MODE_X + MODE_WIDTH);
                 performClick();
                 return true;
             }
             boolean pad = x >= PAD_X && x <= PAD_X + PAD_SIZE && y >= PAD_Y && y <= PAD_Y + PAD_SIZE;
-            if (pad && !app.padEditsRoute && app.trim) app.setTools(false, app.editMotion);
             editingPad = pad;
             startRoute = editingPad ? app.route : app.wires ? hitWire(x, y) : cell(x, y);
             cableSource = app.wires && !editingPad ? port(x, y, true) : -1;
@@ -456,7 +468,7 @@ final class FizrPatchView extends View {
             } else if (startRoute >= 0) {
                 app.selectRoute(startRoute);
                 trimBase = app.touchValue(target(startRoute));
-                if (!app.wires && !app.trim && !app.padEditsRoute && paintCell(startRoute)) {
+                if (!app.wires && !app.padEditsRoute && paintCell(startRoute)) {
                     edited = true;
                     app.patchChanged(false);
                 }
@@ -548,9 +560,9 @@ final class FizrPatchView extends View {
             return;
         }
         boolean changed = false;
-        if (app.trim) {
+        if (app.padEditsRoute) {
             changed = app.setParameter(target(startRoute), trimBase + Math.round((downY - y) * .8f));
-        } else if (!app.padEditsRoute) {
+        } else {
             int samples = Math.max(1, (int) Math.ceil(Math.hypot(x - lastX, y - lastY) / (CELL * .33f)));
             for (int i = 0; i <= samples; i++) {
                 float d = i / (float) samples;
@@ -565,6 +577,7 @@ final class FizrPatchView extends View {
     }
 
     void finishGesture() {
+        upperMix.finish();
         if (pointer < 0) return;
         if (editingPan) pan.finish();
         else if (edited) app.savePatch();

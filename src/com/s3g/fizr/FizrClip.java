@@ -5,9 +5,9 @@ import java.util.TreeMap;
 
 final class FizrClip {
     static final int TICKS = 4096, POINTS = 2048, PACKED_SIZE = 2 + POINTS * 3;
-    static final int MIN_LENGTH = 250, MAX_LENGTH = 30000;
+    static final int MIN_LENGTH = 250, MAX_LENGTH = 30000, DEFAULT_LENGTH = 4000;
     final TreeMap<Integer, TreeMap<Integer, Integer>> lanes = new TreeMap<>();
-    int length = 4000;
+    int length = DEFAULT_LENGTH;
     boolean enabled = true;
 
     interface LaneBackup { void remember(int parameter, TreeMap<Integer, Integer> previous); }

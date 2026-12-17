@@ -37,7 +37,7 @@
         </figure>
           <figure class="screen">
           <a class="figure-link" href="images/patch.webp">
-            <img src="images/patch.webp" width="1240" height="1080" alt="Lower PATCH page showing Grid, Wires, route and brush sliders, and Route Fade." decoding="async">
+            <img src="images/patch.webp" width="1240" height="1080" alt="Lower PATCH page showing the Brush and Route targets, the Gain and Mod sliders, and Route Fade." decoding="async">
           </a>
           <figcaption>The lower screen holds the controls.</figcaption>
         </figure>
@@ -49,14 +49,14 @@
           <li>Open the APK on the Thor and follow the Android install prompts.</li>
           <li>Launch <strong>s3g FIZR</strong>. The Thor uses the upper display for the patch and the lower display for controls. On a single screen, the controls appear below the patch.</li>
         </ol>
-        <p>The APK requires 64-bit ARM and Android 9 or later. This manual describes version 0.5.7.</p>
+        <p>The APK requires 64-bit ARM and Android 9 or later. This manual covers the local 0.6.0-test.5 build.</p>
         <p>For a USB install, enable USB debugging and approve your computer on the Thor, then run the following from the directory containing the APK.</p>
         <pre><code>adb install -r s3g-fizr.apk</code></pre>
         <p><a href="https://developer.android.com/tools/releases/platform-tools">Android SDK Platform-Tools</a></p>
 
         <h2 id="first-patch">First patch</h2>
         <ol>
-          <li>Open <strong>PATCH → GRID</strong>. Press <kbd>Start</kbd> or tap <strong>RUN</strong> to seed the network.</li>
+          <li>Choose <strong>PATCH</strong> in the first row and <strong>GRID</strong> in the second. Press <kbd>Start</kbd> or tap <strong>RUN</strong> to seed the network.</li>
           <li>Tap <strong>BRUSH</strong> beside the XY pad. Set a small positive gain on the pad, then drag across a few cells. Columns send from a node and rows receive into a node. A diagonal cell feeds a node back to itself.</li>
           <li>Tap a route and press <kbd>L1</kbd> to strike its destination. Try <kbd>R1</kbd> for a stronger hit. Tap <strong>PANIC</strong> to clear the feedback and stop.</li>
           <li>Choose <strong>SCENES → LIVE</strong> and save the patch to a slot. Make a change and save a second slot, then try switching between them.</li>
@@ -67,7 +67,7 @@
           <div><dt><a href="interface.html">Interface</a></dt><dd>The Thor control diagram, display layout, and controller focus.</dd></div>
           <div><dt><a href="matrix.html">Matrix</a></dt><dd>Paint and trim connections, read the wires, and modulate routes.</dd></div>
           <div><dt><a href="nodes.html">Nodes</a></dt><dd>Circuit, Fissure, Shift, and Ring, with patch ideas for each.</dd></div>
-          <div><dt><a href="mix.html">Mix</a></dt><dd>Output, regeneration, stereo placement, and the spectrogram.</dd></div>
+          <div><dt><a href="mix.html">Mix</a></dt><dd>Mixer strips, the pan ring, stereo filter and output metering.</dd></div>
           <div><dt><a href="scenes.html">Scenes</a></dt><dd>Live recall, sequence crossfades, and recorded control clips.</dd></div>
           <div><dt><a href="projects.html">Projects</a></dt><dd>Save a project, capture a performance, and copy files to a computer.</dd></div>
         </dl>

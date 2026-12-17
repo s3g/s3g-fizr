@@ -11,12 +11,10 @@ import android.net.NetworkCapabilities;
 import android.net.Uri;
 import android.provider.DocumentsContract;
 import android.text.InputFilter;
-import android.view.Gravity;
-import android.view.Window;
+import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.TextView;
 
 import java.io.File;
@@ -63,9 +61,9 @@ final class FizrFiles {
             showWebTransfer();
             return;
         }
-        Dialog dialog = new Dialog(owner);
+        FizrDialog dialog = new FizrDialog(owner, "WEB TRANSFER");
         transferDialog = dialog;
-        LinearLayout content = dialogBody("WEB TRANSFER");
+        LinearLayout content = dialog.body;
         transferText(content, "Choose how the computer connects to FIZR.", DIM);
         transferButton(content, "WI-FI", () -> {
             dialog.dismiss();
@@ -75,7 +73,8 @@ final class FizrFiles {
             dialog.dismiss();
             startWebTransfer(false);
         });
-        show(dialog, content);
+        dialog.actionButton("CANCEL", false, dialog::dismiss);
+        dialog.show();
     }
 
     private void startWebTransfer(boolean wifi) {
@@ -132,9 +131,9 @@ final class FizrFiles {
     }
 
     private void showWebTransfer() {
-        Dialog dialog = new Dialog(owner);
+        FizrDialog dialog = new FizrDialog(owner, transfer.wifi ? "WEB TRANSFER  /  WI-FI" : "WEB TRANSFER  /  USB");
         transferDialog = dialog;
-        LinearLayout content = dialogBody(transfer.wifi ? "WEB TRANSFER  /  WI-FI" : "WEB TRANSFER  /  USB");
+        LinearLayout content = dialog.body;
         if (transfer.wifi) {
             transferText(content, "Open on a computer on the same Wi-Fi:", DIM);
             transferText(content, transfer.url(), TEXT);
@@ -144,13 +143,13 @@ final class FizrFiles {
             transferText(content, "http://127.0.0.1:8767/", TEXT);
         }
         transferText(content, "PAIRING CODE    " + transfer.code, HIT);
-        if (!linked()) transferText(content, "Link a folder with SET FOLDER to receive files.", DIM);
-        transferButton(content, "DONE", dialog::dismiss);
-        transferButton(content, "STOP SHARING", () -> {
+        if (!linked()) transferText(content, "Link a folder with APP FOLDER to receive files.", DIM);
+        dialog.actionButton("DONE", false, dialog::dismiss);
+        dialog.actionButton("STOP SHARING", false, () -> {
             stopWebTransfer();
             owner.fileControlsChanged();
         });
-        show(dialog, content);
+        dialog.show();
     }
 
     void stopWebTransfer() {
@@ -216,8 +215,8 @@ final class FizrFiles {
     void saveProject() {
         if (busy()) return;
         if (!linked()) { chooseFolder(); return; }
-        Dialog dialog = new Dialog(owner);
-        LinearLayout content = dialogBody("SAVE PROJECT");
+        FizrDialog dialog = new FizrDialog(owner, "SAVE PROJECT");
+        LinearLayout content = dialog.body;
         EditText name = new EditText(owner);
         name.setSingleLine(true);
         name.setTypeface(mono(owner, false));
@@ -226,7 +225,8 @@ final class FizrFiles {
         name.setSelectAllOnFocus(true);
         name.setFilters(new InputFilter[]{new InputFilter.LengthFilter(64)});
         content.addView(name, new LinearLayout.LayoutParams(-1, dp(owner, 52)));
-        content.addView(key(owner, "SAVE", () -> {
+        dialog.actionButton("CANCEL", false, dialog::dismiss);
+        dialog.actionButton("SAVE", true, () -> {
             String title = fileName(name.getText().toString());
             if (title.isEmpty()) {
                 name.setError("Enter a project name");
@@ -234,8 +234,8 @@ final class FizrFiles {
             }
             dialog.dismiss();
             writeProject(title, owner.projectSnapshot());
-        }), new LinearLayout.LayoutParams(-1, dp(owner, 44)));
-        show(dialog, content);
+        });
+        dialog.show();
     }
 
     String currentProjectName() {
@@ -285,8 +285,8 @@ final class FizrFiles {
             owner.fileMessage("No saved projects");
             return;
         }
-        Dialog dialog = new Dialog(owner);
-        LinearLayout content = dialogBody("OPEN PROJECT");
+        FizrDialog dialog = new FizrDialog(owner, "OPEN PROJECT");
+        LinearLayout content = dialog.body;
         LinearLayout list = column(owner);
         for (FizrFolder.Entry entry : entries) {
             Button choice = key(owner, entry.name, () -> {
@@ -302,15 +302,12 @@ final class FizrFiles {
                     owner.fileMessage("Opened " + entry.name);
                 });
             });
-            choice.setAllCaps(false);
-            choice.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
-            choice.setPadding(dp(owner, 10), 0, dp(owner, 10), 0);
-            list.addView(choice, new LinearLayout.LayoutParams(-1, dp(owner, 44)));
+            listRow(choice, false);
+            list.addView(choice, new LinearLayout.LayoutParams(-1, dp(owner, MENU_HEIGHT)));
         }
-        ScrollView scroll = new ScrollView(owner);
-        scroll.addView(list);
-        content.addView(scroll, new LinearLayout.LayoutParams(-1, dp(owner, Math.min(264, 44 * entries.size()))));
-        show(dialog, content);
+        content.addView(list);
+        dialog.actionButton("CANCEL", false, dialog::dismiss);
+        dialog.show();
     }
 
     void saveTake(File take, String warning) {
@@ -373,27 +370,6 @@ final class FizrFiles {
                 owner.fileControlsChanged();
             });
         });
-    }
-
-    private LinearLayout dialogBody(String headline) {
-        LinearLayout content = column(owner);
-        content.setBackground(block(owner, BACK, LINE));
-        int inset = dp(owner, 14);
-        content.setPadding(inset, inset, inset, inset);
-        TextView title = label(owner, headline, HIT, 14);
-        content.addView(title, new LinearLayout.LayoutParams(-1, dp(owner, 30)));
-        return content;
-    }
-
-    private void show(Dialog dialog, LinearLayout content) {
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        dialog.setContentView(content);
-        dialog.show();
-        Window window = dialog.getWindow();
-        if (window != null) {
-            window.setBackgroundDrawableResource(android.R.color.transparent);
-            window.setLayout(Math.min(dp(owner, 430), owner.getResources().getDisplayMetrics().widthPixels - dp(owner, 20)), -2);
-        }
     }
 
     static String fileName(String raw) {

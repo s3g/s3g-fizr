@@ -31,10 +31,7 @@ final class FizrRecording implements FizrTake.Listener {
     boolean active() { return take != null; }
     boolean bothScreens() { return take != null && mode == BOTH; }
 
-    String buttonLabel() {
-        if (take == null) return "CAPTURE";
-        return take.finish != 0 ? "SAVING" : "STOP TAKE";
-    }
+    boolean finishing() { return take != null && take.finish != 0; }
 
     String status() {
         if (take == null) return "";

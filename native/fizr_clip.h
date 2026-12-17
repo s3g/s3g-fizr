@@ -60,7 +60,7 @@ public:
 private:
     static bool discrete(int param) noexcept {
         return (param >= NodeOffset && param < GlobalOffset && (param - NodeOffset) % NodeStride == 0)
-            || (param >= Shape && param != PanRotation);
+            || (param >= Shape && param <= Filter && param != PanRotation);
     }
 
     struct Point { int tick; float value; };

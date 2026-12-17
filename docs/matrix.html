@@ -30,7 +30,8 @@
 
         <h2 id="grid">Grid</h2>
         <p>Read a cell as source column to destination row. For example, <strong>S1 → D2</strong> sends node 1 into node 2. Add the reverse route to create a loop between the two. The diagonal feeds each node back into itself.</p>
-        <p>In <strong>PAINT</strong>, tap or drag to stamp both brush values. Set brush gain to zero, or press <kbd>X</kbd>, to clear a connection. In <strong>TRIM</strong>, drag vertically to adjust the selected value. Use <strong>GAIN</strong> or <strong>MOD</strong> to choose the value shown on the grid and edited by the left stick.</p>
+        <p>Select <strong>BRUSH</strong> or <strong>ROUTE</strong> on either screen. In Brush, tap or drag across grid cells to stamp gain and modulation together. Adjust the two lower sliders to prepare the next stroke. In Route, tap a cell to select it, then drag vertically to trim its gain or modulation. The two sliders now edit that connection. Its source and destination appear above the controls.</p>
+        <p><strong>GAIN</strong> and <strong>MOD</strong> choose the value shown on the grid and adjusted by a vertical trim or the left stick. <strong>FLIP</strong> reverses the sign and <strong>CLEAR</strong> zeros that value for the current Brush or Route target. The physical <kbd>X</kbd> button erases both values on a route in matrix focus.</p>
 
         <h2 id="xy-pad">XY pad</h2>
         <div class="table-scroll">
@@ -55,7 +56,7 @@
 
         <h2 id="route-fade">Route Fade and randomization</h2>
         <p>Use <strong>PATCH → ROUTE FADE</strong> to set the time for adding and removing connections. The setting ranges from 0 to 1,000 ms, defaults to 80 ms, and applies to both the signal and its grid or wire animation. FIZR remembers it across projects and app launches.</p>
-        <p><strong>RND</strong> draws a new network and changes the node engines, levels, drive, tuning, and color. The master output, regeneration, and motion settings carry through. <strong>UNDO RND</strong> restores the patch you had before that randomization. Both use Route Fade for the new routes, removed routes, and gain or modulation changes on existing routes.</p>
+        <p><strong>RND</strong> draws a new network and changes the node engines, levels, drive, tuning, and color. The main output, regeneration, and motion settings carry through. <strong>UNDO RND</strong> restores the patch you had before that randomization. Both use Route Fade for the new routes, removed routes, and gain or modulation changes on existing routes.</p>
 
         <h2 id="motion">Motion</h2>
         <p>Set <strong>DEPTH</strong> for the whole field and <strong>ROUTE MOD</strong> for the selected route. Positive values follow the field and negative values invert its movement. <strong>OFF</strong> lets the saved gain set each route directly.</p>

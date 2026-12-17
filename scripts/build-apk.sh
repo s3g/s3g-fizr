@@ -22,6 +22,13 @@ if [[ -z "${JAVA_HOME:-}" && $(uname -s) == Darwin ]]; then
 fi
 if [[ -n "${JAVA_HOME:-}" ]]; then export PATH="$JAVA_HOME/bin:$PATH"; fi
 
+variant=app
+case "${1:-}" in
+    "") ;;
+    --panel-test) variant=panel-test ;;
+    *) echo "Usage: $0 [--panel-test]" >&2; exit 2 ;;
+esac
+
 build="$root/build"
 native="$build/arm64"
 cmake -S "$root" -B "$native" -DCMAKE_TOOLCHAIN_FILE="$ndk/build/cmake/android.toolchain.cmake" \
@@ -37,12 +44,41 @@ cp "$root/LICENSE" "$root/THIRD_PARTY_NOTICES.md" "$work/assets/licenses/"
 if [[ -f "$ndk/NOTICE.toolchain" ]]; then
     cp "$ndk/NOTICE.toolchain" "$work/assets/licenses/Android-NDK-NOTICE.toolchain.txt"
 fi
-javac --release 8 -encoding UTF-8 -classpath "$android" -d "$work/classes" "$root"/src/com/s3g/fizr/*.java
+manifest="$root/AndroidManifest.xml"
+output="$build/s3g-fizr.apk"
+sources=("$root"/src/com/s3g/fizr/*.java)
+if [[ $variant == panel-test ]]; then
+    sources+=("$root/tests/android/FizrPanelCheck.java")
+    manifest="$work/AndroidManifest.xml"
+    output="$build/s3g-fizr-panel-test.apk"
+    python3 - "$root/AndroidManifest.xml" "$manifest" <<'PYMANIFEST'
+import sys
+import xml.etree.ElementTree as ET
+ns = "http://schemas.android.com/apk/res/android"
+ET.register_namespace("android", ns)
+key = lambda name: "{%s}%s" % (ns, name)
+tree = ET.parse(sys.argv[1])
+root = tree.getroot()
+production = root.attrib["package"]
+package = production + ".paneltest"
+root.set("package", package)
+app = root.find("application")
+app.set(key("label"), "FIZR panel test")
+app.set(key("debuggable"), "true")
+for activity in app.findall("activity"):
+    name = activity.get(key("name"))
+    if name and name.startswith("."):
+        activity.set(key("name"), production + name)
+ET.SubElement(root, "instrumentation", {key("name"): production + ".FizrPanelCheck", key("targetPackage"): package})
+tree.write(sys.argv[2], encoding="utf-8", xml_declaration=True)
+PYMANIFEST
+fi
+javac --release 8 -encoding UTF-8 -classpath "$android" -d "$work/classes" "${sources[@]}"
 jar cf "$work/classes.jar" -C "$work/classes" .
 "$tools/d8" --min-api 28 --lib "$android" --output "$work/dex" "$work/classes.jar"
 "$tools/aapt2" compile --dir "$root/res" -o "$work/resources.zip"
-"$tools/aapt2" link -R "$work/resources.zip" --manifest "$root/AndroidManifest.xml" -I "$android" -A "$work/assets" \
-    --min-sdk-version 28 --target-sdk-version 34 --version-code 19 --version-name 0.5.8 -o "$work/fizr.apk"
+"$tools/aapt2" link -R "$work/resources.zip" --manifest "$manifest" -I "$android" -A "$work/assets" \
+    --min-sdk-version 28 --target-sdk-version 34 --version-code 25 --version-name 0.6.0-test.5 -o "$work/fizr.apk"
 cp "$work/dex/classes.dex" "$work/"
 cp "$native/libfizr.so" "$work/lib/arm64-v8a/"
 for strip in "$ndk"/toolchains/llvm/prebuilt/*/bin/llvm-strip; do
@@ -61,5 +97,5 @@ fi
 "$tools/apksigner" sign --ks "$key" --ks-key-alias fizr-debug --ks-pass pass:android \
     --out "$work/s3g-fizr.apk" "$work/aligned.apk"
 "$tools/apksigner" verify "$work/s3g-fizr.apk"
-mv "$work/s3g-fizr.apk" "$build/s3g-fizr.apk"
-printf 'Built %s\n' "$build/s3g-fizr.apk"
+mv "$work/s3g-fizr.apk" "$output"
+printf 'Built %s\n' "$output"

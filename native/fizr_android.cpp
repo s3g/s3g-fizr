@@ -50,6 +50,7 @@ public:
         if (burst > 0) AAudioStream_setBufferSizeInFrames(stream_, 3 * burst);
         engine_.prepare(rate_);
         player_.prepare(rate_);
+        pauseEnvelope_.prepare(rate_);
         analysis_.prepare(rate_);
         wasSequencing_ = false;
         wireScope_.prepare(rate_);
@@ -105,8 +106,13 @@ public:
 
     void sequence(bool enabled) noexcept {
         const unsigned previous = transport_.load(std::memory_order_relaxed);
-        const unsigned command = (previous & ~1u) + 2u + (enabled ? 1u : 0u);
+        const unsigned command = (previous & ~3u) + 4u + (enabled ? 1u : 0u);
         transport_.store(command);
+    }
+
+    void holdSequence(bool paused) noexcept {
+        if (paused) transport_.fetch_or(2u);
+        else transport_.fetch_and(~2u);
     }
 
     int readScene(fizr::Patch& patch, int expectedSlot) const noexcept {
@@ -114,13 +120,17 @@ public:
         if ((before & 1u) != 0) return -1;
         const int step = sceneStep_.load(std::memory_order_relaxed);
         if (step == NoScene || sceneTransport_.load(std::memory_order_relaxed) != transport_.load()) return NoScene;
+        const int slot = sceneClipSlot_.load(std::memory_order_relaxed);
         if (expectedSlot >= 0) {
-            if (step != LiveClip || sceneClipSlot_.load(std::memory_order_relaxed) != expectedSlot
+            if (step != LiveClip || slot != expectedSlot
                     || scenePatchVersion_.load(std::memory_order_relaxed) != sequence_.load()) return NoScene;
         } else if (step == LiveClip) return NoScene;
         for (int i = 0; i < fizr::Parameters; ++i) patch[i] = sceneControls_[i].load(std::memory_order_relaxed);
         std::atomic_thread_fence(std::memory_order_acquire);
-        return sceneVersion_.load() == before ? step : -1;
+        if (sceneVersion_.load() != before) return NoScene;
+        // Publish the step and the scene actually triggered together. A UI edit can
+        // reassign the same step before the audio clock next visits it.
+        return step >= 0 && slot >= 0 ? slot * fizr::SceneSteps + step : step;
     }
 
     void run(bool run) noexcept { running_.store(run); }
@@ -252,7 +262,9 @@ private:
         readProgram();
         readClips();
         if (transport != appliedTransport_) {
-            player_.rewind();
+            if ((transport & ~2u) != (appliedTransport_ & ~2u)) {
+                player_.rewind();
+            }
             appliedTransport_ = transport;
         }
         const bool sequencing = running && (transport & 1u) != 0 && player_.ready();
@@ -286,15 +298,18 @@ private:
             capturingWires_ = capture;
         }
         auto* scope = capture ? &wireScope_ : nullptr;
+        const bool paused = sequencing && (transport & 2u) != 0;
         if (sequencing) {
-            player_.render(engine_, data, frames, workingPatch_[fizr::Level], scope);
-            publishScene(player_.step(), -1);
+            int count = pauseEnvelope_.renderFrames(frames, paused);
+            if (count > 0) player_.render(engine_, data, count, workingPatch_[fizr::Level], scope);
+            publishScene(player_.step(), player_.triggeredSlot());
         } else {
             engine_.render(data, frames, running, scope);
             const int clipSlot = engine_.playingClipSlot();
             if (running && clipSlot >= 0) publishScene(LiveClip, clipSlot);
             else sceneStep_.store(NoScene, std::memory_order_relaxed);
         }
+        pauseEnvelope_.apply(data, frames, paused);
         wasSequencing_ = sequencing;
         if (captureAudio) capture_.write(data, frames, rate_, stamp.tv_sec * 1000000LL + stamp.tv_nsec / 1000);
         analysis_.write(data, frames);
@@ -316,6 +331,7 @@ private:
     fizr::AnalysisTap analysis_;
     fizr::SceneMixer engine_;
     fizr::ScenePlayer player_;
+    fizr::SequencePause pauseEnvelope_;
     fizr::Patch workingPatch_{};
     fizr::WireScope wireScope_;
     AAudioStream* stream_ = nullptr;
@@ -396,6 +412,10 @@ extern "C" JNIEXPORT void JNICALL JNI_NAME(program)(JNIEnv* env, jclass, jlong h
     env->GetFloatArrayRegion(input, 0, fizr::ScenePacketSize, packet.data());
     if (!env->ExceptionCheck()) from(handle)->program(packet);
 }
+extern "C" JNIEXPORT void JNICALL JNI_NAME(holdSequence)(JNIEnv*, jclass, jlong handle, jboolean paused) {
+    from(handle)->holdSequence(paused);
+}
+
 extern "C" JNIEXPORT void JNICALL JNI_NAME(sequence)(JNIEnv*, jclass, jlong handle, jboolean enabled) {
     from(handle)->sequence(enabled);
 }

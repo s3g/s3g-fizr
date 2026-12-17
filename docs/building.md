@@ -1,6 +1,6 @@
 # Build and test s3g FIZR
 
-[README](../README.md)
+[README](../README.md) · [Shared Thor GUI style guide](https://github.com/s3g/s3g-rout/blob/main/THOR_GUI_STYLE.md)
 
 ## Prerequisites
 
@@ -33,6 +33,18 @@ adb install -r build/s3g-fizr.apk
 The build script generates a local signing key in `.debug/` on the first build.
 Keep it private and retain it to update APKs signed with it. Save your projects
 to Documents before switching to an APK signed with a different key.
+
+## Check the panels on Thor
+
+Connect an unlocked Thor over USB. Run the panel test to check both screens, D-pad focus,
+slider edits and resets, scene controls, and the return from Control Clip and Setup.
+It launches a separate test app with its own project store and removes it when finished.
+Pass a folder to keep screenshots of the tested panels.
+
+```sh
+./scripts/test-panel-thor.sh
+./scripts/test-panel-thor.sh /tmp/fizr-panels
+```
 
 ## Preview the manual
 
