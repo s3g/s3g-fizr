@@ -1,5 +1,7 @@
 #pragma once
 
+#include "fizr_send_fx.h"
+#include "fizr_node_insert.h"
 #include "s3g/s3g_matrix_flow_shapes.h"
 #include "s3g/s3g_structural_failure.h"
 
@@ -18,7 +20,12 @@ inline constexpr int Level = GlobalOffset, Regen = Level + 1, Depth = Level + 2,
 inline constexpr int Shape = Level + 4, Hold = Level + 5, Response = Level + 6, Fast = Level + 7;
 inline constexpr int PanRotation = Level + 8, PanMode = Level + 9, PanSlot = Level + 10;
 inline constexpr int Mute = PanSlot + Nodes, Solo = Mute + Nodes;
-inline constexpr int Filter = Solo + Nodes, Cutoff = Filter + 1, Wet = Filter + 2, Parameters = Wet + 1;
+inline constexpr int Filter = Solo + Nodes, Cutoff = Filter + 1, Wet = Filter + 2, DelaySend = Wet + 1;
+inline constexpr int VerbSend = DelaySend + Nodes, DelayMs = VerbSend + Nodes, Feedback = DelayMs + 1;
+inline constexpr int DelayReturn = Feedback + 1, Decay = DelayReturn + 1, VerbTone = Decay + 1;
+inline constexpr int VerbReturn = VerbTone + 1, DelayTone = VerbReturn + 1, Crossfeed = DelayTone + 1;
+inline constexpr int VerbType = Crossfeed + 1, PreMs = VerbType + 1, VerbWidth = PreMs + 1;
+inline constexpr int InsertOffset = VerbWidth + 1, Parameters = InsertOffset + Nodes * NodeInsert::Stride;
 inline constexpr int MeterOffset = Routes + 1, AudioMeters = MeterOffset + Nodes, Readout = AudioMeters + 2;
 inline constexpr float Tau = 6.28318530718f;
 using Patch = std::array<float, Parameters>;
@@ -100,6 +107,7 @@ public:
         smooth_ = 1.f - std::exp(-1.f / (rate * .012f));
         gateSlew_ = 1.f - std::exp(-1.f / (rate * .002f));
         energySlew_ = 1.f - std::exp(-1.f / (rate * .050f));
+        sendFx_.prepare(rate);
         dc_ = std::exp(-Tau * 22.f / rate);
         phase_ = 0;
         gains_.fill(0);
@@ -159,12 +167,19 @@ public:
     void resetSignal() noexcept {
         routeFades_.fill({});
         renderFrame_ = 0;
+        sendFx_.reset();
+        lastDryL_ = lastDryR_ = 0;
         filterMemory_.fill(0);
         returns_.fill(0);
         peak_.fill(0);
         masterPeak_ = runGain_ = leftDc_ = rightDc_ = previousL_ = previousR_ = 0;
-        for (int i = 0; i < Nodes; ++i) voices_[i].reset(rate_, i);
+        for (int i = 0; i < Nodes; ++i) {
+            voices_[i].reset(rate_, i);
+            inserts_[i].reset(rate_);
+        }
     }
+
+    bool pendingAudio() const noexcept { return runGain_ >= .000025f || sendFx_.ringing(); }
 
     void render(float* output, int frames, bool running, WireScope* scope = nullptr) noexcept {
         const float targetRun = running ? 1.f : 0.f;
@@ -172,41 +187,61 @@ public:
         if (!filterActive) lowMix_ = highMix_ = 0.f;
         for (int frame = 0; frame < frames; ++frame) {
             runGain_ += (targetRun - runGain_) * smooth_;
-            if (!running && runGain_ < .000025f) {
+            if (!running && !pendingAudio()) {
+                masterPeak_ = 0;
                 std::fill_n(output + frame * 2, (frames - frame) * 2, 0.f);
                 return;
             }
-            ++renderFrame_;
-            if (--motionCounter_ <= 0) {
-                motionCounter_ = 32;
-                if (patch_[Hold] < .5f) phase_ = turn(phase_ + 32.f * motionHz_ / rate_);
-                updateMotion();
-            }
-            regeneration_ += (targetRegen_ - regeneration_) * smooth_;
-            const float routeSlew = patch_[Response] == 2.f && patch_[Shape] != 0.f ? gateSlew_ : smooth_;
-            float left = 0, right = 0;
-            for (int dst = 0; dst < Nodes; ++dst) {
-                float input = 0;
-                for (int src = 0; src < Nodes; ++src) {
-                    const int index = dst * Nodes + src;
-                    gains_[index] += (wanted_[index] - gains_[index]) * routeSlew;
-                    input += gains_[index] * returns_[src];
+            float left = 0, right = 0, dl = 0, dr = 0, vl = 0, vr = 0;
+            const bool processSends = (running && sendsOpen_) || sendFx_.ringing();
+            if (running) {
+                ++renderFrame_;
+                if (--motionCounter_ <= 0) {
+                    motionCounter_ = 32;
+                    if (patch_[Hold] < .5f) phase_ = turn(phase_ + 32.f * motionHz_ / rate_);
+                    updateMotion();
                 }
-                auto& voice = voices_[dst];
-                const float guard = 1.f / (1.f + voice.envelope * .72f);
-                const float node = voice.process(input * regeneration_ * guard, smooth_, energySlew_);
-                next_[dst] = node;
-                const float heard = node * voice.level * .48f;
-                auto& pan = pans_[dst];
-                const auto& target = targetPans_[dst];
-                pan.left += (target.left - pan.left) * smooth_;
-                pan.right += (target.right - pan.right) * smooth_;
-                left += heard * pan.left;
-                right += heard * pan.right;
-                peak_[dst] = std::max(std::abs(heard), peak_[dst] * .9997f);
+                regeneration_ += (targetRegen_ - regeneration_) * smooth_;
+                const float routeSlew = patch_[Response] == 2.f && patch_[Shape] != 0.f ? gateSlew_ : smooth_;
+                for (int dst = 0; dst < Nodes; ++dst) {
+                    float input = 0;
+                    for (int src = 0; src < Nodes; ++src) {
+                        const int index = dst * Nodes + src;
+                        gains_[index] += (wanted_[index] - gains_[index]) * routeSlew;
+                        input += gains_[index] * returns_[src];
+                    }
+                    auto& voice = voices_[dst];
+                    const float guard = 1.f / (1.f + voice.envelope * .72f);
+                    const float dry = voice.process(input * regeneration_ * guard, smooth_);
+                    const float node = inserts_[dst].process(dry);
+                    voice.envelope += (std::abs(node) - voice.envelope) * energySlew_;
+                    next_[dst] = node;
+                    const float heard = node * voice.level * .48f;
+                    auto& pan = pans_[dst];
+                    const auto& target = targetPans_[dst];
+                    pan.left += (target.left - pan.left) * smooth_;
+                    pan.right += (target.right - pan.right) * smooth_;
+                    const float nodeL = heard * pan.left, nodeR = heard * pan.right;
+                    left += nodeL;
+                    right += nodeR;
+                    if (processSends) {
+                        auto& d = delaySends_[dst];
+                        auto& v = verbSends_[dst];
+                        d += smooth_ * (patch_[DelaySend + dst] - d);
+                        v += smooth_ * (patch_[VerbSend + dst] - v);
+                        dl += d * nodeL; dr += d * nodeR;
+                        vl += v * nodeL; vr += v * nodeR;
+                    }
+                    peak_[dst] = std::max(std::abs(heard), peak_[dst] * .9997f);
+                }
+                if (scope != nullptr) scope->capture(returns_, gains_);
+                returns_ = next_;
+                lastDryL_ = left;
+                lastDryR_ = right;
             }
-            if (scope != nullptr) scope->capture(returns_, gains_);
-            returns_ = next_;
+            left = lastDryL_ * runGain_;
+            right = lastDryR_ * runGain_;
+            if (processSends) sendFx_.process(dl * runGain_, dr * runGain_, vl * runGain_, vr * runGain_, left, right);
             const float dcL = left - previousL_ + dc_ * leftDc_;
             const float dcR = right - previousR_ + dc_ * rightDc_;
             leftDc_ = flush(dcL);
@@ -222,8 +257,8 @@ public:
                 fxL = filter(fxL, filterMemory_[0]);
                 fxR = filter(fxR, filterMemory_[1]);
             }
-            const float l = outputLevel_ * runGain_ * fxL;
-            const float r = outputLevel_ * runGain_ * fxR;
+            const float l = outputLevel_ * fxL;
+            const float r = outputLevel_ * fxR;
             const float limit = .88f / std::max(.88f, std::max(std::abs(l), std::abs(r)));
             limiter_ = std::min(limit, limiter_ + (1.f - limiter_) * energySlew_);
             output[2 * frame] = l * limiter_;
@@ -237,7 +272,7 @@ public:
         std::copy(gains_.begin(), gains_.end(), data.begin());
         data[Routes] = phase_;
         for (int i = 0; i < Nodes; ++i) data[MeterOffset + i] = runGain_ * peak_[i];
-        data[AudioMeters] = runGain_ * masterPeak_;
+        data[AudioMeters] = masterPeak_;
         data[AudioMeters + 1] = limiter_;
         return data;
     }
@@ -330,7 +365,7 @@ private:
             return input;
         }
 
-        float process(float input, float smooth, float energySlew) noexcept {
+        float process(float input, float smooth) noexcept {
             level += (targetLevel - level) * smooth;
             delay += (targetDelay - delay) * smooth;
             const int age = static_cast<int>(delay);
@@ -385,7 +420,6 @@ private:
             delayBuffer[write] = result;
             write = (write + 1) & Mask;
             valid = std::min(History, valid + 1);
-            envelope += (std::abs(result) - envelope) * energySlew;
             return result;
         }
     };
@@ -402,6 +436,16 @@ private:
             const float hz = std::min(rate_ * .45f, 35.f * std::exp2(9.f * next[Cutoff]));
             targetPole_ = 1.f - std::exp(-Tau * hz / rate_);
         }
+        sendsOpen_ = std::any_of(next.begin() + DelaySend, next.begin() + DelayMs,
+                                [](float v) { return v > 0.f; });
+        if (!configured_ || !std::equal(next.begin() + DelayMs, next.begin() + InsertOffset, patch_.begin() + DelayMs))
+            sendFx_.settings(next[DelayMs], next[Feedback] * .01f, next[DelayReturn], next[DelayTone],
+                             next[Crossfeed], next[VerbType] >= .5f, std::max(120.f, next[Decay]),
+                             next[PreMs] * 100, next[VerbTone], next[VerbWidth], next[VerbReturn], !configured_);
+        if (!configured_) {
+            std::copy_n(next.begin() + DelaySend, Nodes, delaySends_.begin());
+            std::copy_n(next.begin() + VerbSend, Nodes, verbSends_.begin());
+        }
         targetLow_ = next[Filter] == 1.f ? next[Wet] : 0.f;
         targetHigh_ = next[Filter] == 2.f ? next[Wet] : 0.f;
         if (!configured_) {
@@ -417,6 +461,9 @@ private:
             if (!configured_ || !std::equal(values, values + NodeStride, patch_.data() + node)) {
                 voices_[dst].configure(values, rate_);
             }
+            const int slot = InsertOffset + dst * NodeInsert::Stride;
+            if (!configured_ || !std::equal(next.data() + slot, next.data() + slot + NodeInsert::Stride, patch_.data() + slot))
+                inserts_[dst].set(next.data() + slot, !configured_);
             const bool audible = next[Mute + dst] < .5f && (!anySolo || next[Solo + dst] >= .5f);
             voices_[dst].targetLevel = audible ? values[1] : 0.f;
         }
@@ -476,6 +523,10 @@ private:
         }
     }
 
+    SendEffects sendFx_;
+    std::array<float, Nodes> delaySends_{}, verbSends_{};
+    bool sendsOpen_ = false;
+    float lastDryL_ = 0, lastDryR_ = 0;
     Patch patch_{};
     std::array<float, 2> filterMemory_{};
     float lowMix_ = 0, highMix_ = 0, filterPole_ = 1, targetLow_ = 0, targetHigh_ = 0, targetPole_ = 1;
@@ -483,6 +534,7 @@ private:
     float gateSlew_ = .01f;
     std::array<StereoPan, Nodes> pans_{}, targetPans_{};
     std::array<Voice, Nodes> voices_{};
+    std::array<NodeInsert, Nodes> inserts_{};
     struct RouteFade { float gain = 0, modulation = 0; uint64_t start = 0, end = 0; };
     std::array<RouteFade, Routes> routeFades_{};
     uint64_t renderFrame_ = 0;

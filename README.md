@@ -25,9 +25,11 @@ matrix, or drag from a source to a destination in **WIRES**. **L1** strikes the
 selected node and **R1** fractures it. **L2** switches between Meters and your last Grid or Wires surface, and **R2** switches D-pad focus between the matrix and the lower panel.
 
 Open **MIX** for the eight strips and **MIX → PAN** to rotate the stereo ring.
-**FX → FILTER** processes the stereo mix. Store patches and control clips under **SCENES**. Use **SETUP → FILES** to save a
-`.fizr` file and **SETUP → RECORD** to record a take. **FILES → WEB TRANSFER** sends projects and
-WAV or MP4 recordings between the Thor and a computer over Wi-Fi or USB.
+**MIX → SENDS** opens eight pairs of multitouch send faders and both returns on the upper screen.
+Set delay time in milliseconds under **FX → DELAY**, or choose Room or Plate under **FX → REVERB**.
+Pause lets the effects ring out. Panic clears them.
+**FX → FILTER** processes the dry mix and effect returns. Store patches and control clips under **SCENES**. Use **SETUP → FILES** to save a
+`.fizr` file and **SETUP → RECORD** to record a take. **FILES → WI-FI SHARE** displays the browser address and pairing code. **FILES → USB FINDER** mounts the linked FIZR folder on a Mac with [Mount FIZR.command](scripts/Mount%20FIZR.command).
 See [Web transfer](docs/projects.html#web-transfer).
 
 ## License

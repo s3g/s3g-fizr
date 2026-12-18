@@ -10,7 +10,7 @@ import java.util.zip.CRC32;
 
 final class FizrProject {
     static final String EXT = ".fizr";
-    private static final int MAGIC = 0x46495a52, VERSION = 1, MAX_BYTES = 512 * 1024;
+    private static final int MAGIC = 0x46495a52, VERSION = 4, MAX_BYTES = 16 * 1024 * 1024;
     static final int MAX_FILE_BYTES = MAX_BYTES + 16;
     final FizrState patch;
     final FizrScore score;
@@ -21,7 +21,7 @@ final class FizrProject {
                 boolean wires, boolean trim, boolean mod, boolean padEditsRoute) {
         this.patch = patch;
         this.score = score;
-        this.scene = scene >= 0 && scene < FizrScore.SCENES && score.scenes[scene] != null ? scene : -1;
+        this.scene = scene >= 0 && scene < score.scenes.length && score.scenes[scene] != null ? scene : -1;
         this.brushGain = brushGain;
         this.brushMod = brushMod;
         this.route = route;
@@ -49,7 +49,9 @@ final class FizrProject {
 
     static FizrProject read(InputStream source) throws IOException {
         DataInputStream input = new DataInputStream(source);
-        if (input.readInt() != MAGIC || input.readInt() != VERSION) throw new IOException("Unknown FIZR project format.");
+        if (input.readInt() != MAGIC) throw new IOException("Unknown FIZR project format.");
+        int version = input.readInt();
+        if (version < 1 || version > VERSION) throw new IOException("Unsupported FIZR project version.");
         int length = input.readInt();
         if (length < 1 || length > MAX_BYTES) throw new IOException("Invalid FIZR project size.");
         byte[] payload = new byte[length];

@@ -39,6 +39,7 @@ final class FizrPanel extends LinearLayout {
     private Button stopTake;
     private final Button[] surfaceTabs = new Button[3];
     private final TextView contextTitle;
+    private final LinearLayout nodeTools;
     private final Button controlClip, stopClip;
     private final String[] lastFader = new String[PAGES.length];
     private ProgressBar clipProgress;
@@ -49,13 +50,18 @@ final class FizrPanel extends LinearLayout {
     private final ArrayList<Fader> controls = new ArrayList<>();
     private final ArrayList<Choice> choices = new ArrayList<>();
     private Button undoRandom, motionHold;
-    private final Button[] sceneButtons = new Button[FizrScore.SCENES];
+    private final Button[] sceneButtons = new Button[FizrScore.PAGE_SIZE];
     private Button sceneSave, sceneDuplicate;
     private Fader clipLength;
     private Button clipRecord, clipToggle, clipClear;
     private SeekBar motionRateControl;
     private int motionRange = -1;
-    private boolean fxOutput;
+    private static final String[] FX_SECTIONS = {"FILTER", "DELAY", "REVERB", "OUTPUT"};
+    private int fxSection;
+    private boolean nodeInserts;
+    private int shownInsertNode, shownInsertType;
+    private Button previousPage, nextPage;
+    private TextView pageNumber;
     private Button muteControl, soloControl, helperControl;
     private Fader filterFrequency, filterBlend;
     private int page, runStyle = -1, surfaceStyle = -2;
@@ -95,6 +101,8 @@ final class FizrPanel extends LinearLayout {
         contextTitle = label(context, "", TEXT, 12);
         contextTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
         contextRow.addView(contextTitle, new LayoutParams(0, -1, 1));
+        nodeTools = row();
+        contextRow.addView(nodeTools, new LayoutParams(0, -1, 2));
         stopClip = key(context, "STOP REC", app::toggleClipRecord);
         action(stopClip, RECORD, BACK);
         contextRow.addView(stopClip, new LayoutParams(dp(context, 77), -1));
@@ -137,6 +145,8 @@ final class FizrPanel extends LinearLayout {
     private void buildPage() {
         controls.clear();
         choices.clear();
+        nodeTools.removeAllViews();
+        nodeTools.setVisibility(page == 1 && !app.controlClipPage ? VISIBLE : GONE);
         body.removeAllViews();
         scroll.scrollTo(0, 0);
         clipProgress = null;
@@ -214,7 +224,22 @@ final class FizrPanel extends LinearLayout {
 
     private void nodePage() {
         nodeRow();
+        viewTab(nodeTools, "ENGINE", () -> setNodeTab(false), () -> nodeInserts ? 0 : 1);
+        viewTab(nodeTools, "INSERT", () -> setNodeTab(true), () -> nodeInserts ? 1 : 0);
+        if (nodeInserts) {
+            shownInsertNode = app.node;
+            int typeId = insert(app.node, INSERT_TYPE);
+            shownInsertType = app.displayedValue(typeId);
+            int bypass = insert(app.node, INSERT_BYPASS);
+            Button button = switchKey(nodeTools, "BYPASS", () -> app.edit(bypass, 1 - app.displayedValue(bypass), true),
+                    () -> app.displayedValue(bypass));
+            available(button, shownInsertType != 0);
+        }
         rule(body, 4);
+        if (nodeInserts) {
+            insertPage();
+            return;
+        }
         LinearLayout types = row();
         for (int i = 0; i < ENGINES.length; i++) {
             final int type = i;
@@ -224,6 +249,38 @@ final class FizrPanel extends LinearLayout {
         addBody(types);
         nodeFaders("LEVEL", LEVEL, "DRIVE", DRIVE);
         nodeFaders("TUNE", TUNE, "COLOR", MATERIAL);
+    }
+
+    private void setNodeTab(boolean inserts) {
+        if (nodeInserts == inserts) return;
+        endAdjustment();
+        nodeInserts = inserts;
+        buildPage();
+    }
+
+    private void insertPage() {
+        final int node = shownInsertNode, type = shownInsertType;
+        LinearLayout types = row();
+        for (int i = 0; i < INSERT_TYPES.length; i++) {
+            final int next = i;
+            choice(types, INSERT_TYPES[i], () -> app.edit(insert(node, INSERT_TYPE), next, true),
+                    () -> app.displayedValue(insert(node, INSERT_TYPE)) == next ? 1 : 0);
+        }
+        addBody(types);
+        if (type == 0) return;
+        LinearLayout first = row(), second = row();
+        for (int i = 0; i < 3; i++) {
+            int id = insertMacro(node, type, i);
+            parameter(i < 2 ? first : second, INSERT_LABELS[type][i], () -> id);
+        }
+        int trim = insert(node, INSERT_TRIM);
+        Fader f = fader(second, "TRIM", minimum(trim), maximum(trim), () -> app.displayedValue(trim),
+                value -> app.edit(trim, value, false), () -> DEFAULTS.value[trim],
+                value -> (value > 0 ? "+" : "") + value + " dB");
+        f.base = () -> app.patch.value[trim];
+        f.slider.setKeyProgressIncrement(1);
+        addBody(first);
+        addBody(second);
     }
 
     private void nodeFaders(String first, int a, String second, int b) {
@@ -268,7 +325,8 @@ final class FizrPanel extends LinearLayout {
 
     private void mixPage() {
         LinearLayout modes = row();
-        viewTab(modes, "MIXER", this::openMixer, () -> app.mixPanPage ? 0 : 1);
+        viewTab(modes, "MIXER", this::openMixer, () -> app.mixPanPage || app.mixSends ? 0 : 1);
+        viewTab(modes, "SENDS", () -> openStrips(true), () -> app.mixSends ? 1 : 0);
         viewTab(modes, "PAN", this::openPan, () -> app.mixPanPage ? 1 : 0);
         addBody(modes);
         rule(body, 4);
@@ -287,6 +345,12 @@ final class FizrPanel extends LinearLayout {
         }
         nodeRow();
         LinearLayout selected = row();
+        if (app.mixSends) {
+            parameter(selected, "DELAY SEND", () -> DELAY_SEND + app.node);
+            parameter(selected, "REVERB SEND", () -> VERB_SEND + app.node);
+            addBody(selected);
+            return;
+        }
         parameter(selected, "NODE LEVEL", () -> node(app.node, LEVEL));
         parameter(selected, "OUTPUT", () -> OUT);
         addBody(selected);
@@ -301,26 +365,59 @@ final class FizrPanel extends LinearLayout {
         app.edit(param, 1 - app.displayedValue(param), true);
     }
 
-    private void openMixer() {
-        if (page == MIX_PAGE && app.mixerOpen) return;
+    private void openMixer() { openStrips(false); }
+
+    void openStrips(boolean sends) {
+        if (page == MIX_PAGE && app.mixerOpen && app.mixSends == sends) return;
         app.setMixPanPage(false);
+        app.mixSends = sends;
+        if (sends) app.sendFocus = app.node * 2 + (app.sendFocus & 1);
         show(MIX_PAGE);
         app.setMixerOpen(true);
     }
 
     void openPan() {
         if (app.panVisible()) return;
-        if (app.meterSurface) app.selectSurface(app.wires ? 1 : 0);
         app.setMixPanPage(true);
+        app.mixSends = false;
+        if (app.meterSurface) app.selectSurface(app.wires ? 1 : 0);
         show(MIX_PAGE);
     }
 
     private void fxPage() {
         LinearLayout sections = row();
-        viewTab(sections, "FILTER", () -> { if (fxOutput) { fxOutput = false; show(page); } }, () -> fxOutput ? 0 : 1);
-        viewTab(sections, "OUTPUT", () -> { if (!fxOutput) { fxOutput = true; show(page); } }, () -> fxOutput ? 1 : 0);
+        for (int i = 0; i < FX_SECTIONS.length; i++) {
+            final int index = i;
+            viewTab(sections, FX_SECTIONS[i], () -> {
+                if (fxSection != index) { fxSection = index; show(page); }
+            }, () -> fxSection == index ? 1 : 0);
+        }
         addBody(sections);
-        if (fxOutput) { outputPage(); return; }
+        if (fxSection == 3) { outputPage(); return; }
+        if (fxSection == 1 || fxSection == 2) {
+            LinearLayout settings = row();
+            LinearLayout detail = row();
+            if (fxSection == 1) {
+                effectParameter(settings, "TIME", DELAY_MS, true);
+                effectParameter(settings, "FEEDBACK", FEEDBACK, false);
+                parameter(settings, "RETURN", () -> DELAY_RETURN);
+                parameter(detail, "TONE", () -> DELAY_TONE);
+                parameter(detail, "CROSSFEED", () -> CROSSFEED);
+            } else {
+                LinearLayout type = row();
+                choice(type, "PLATE", () -> app.edit(VERB_TYPE, 0, true), () -> app.displayedValue(VERB_TYPE) == 0 ? 1 : 0);
+                choice(type, "ROOM", () -> app.edit(VERB_TYPE, 1, true), () -> app.displayedValue(VERB_TYPE));
+                addBody(type);
+                effectParameter(settings, "DECAY", DECAY, true);
+                effectParameter(settings, "PRE-DELAY", PRE_MS, true);
+                parameter(settings, "RETURN", () -> VERB_RETURN);
+                parameter(detail, "TONE", () -> VERB_TONE);
+                parameter(detail, "WIDTH", () -> VERB_WIDTH);
+            }
+            addBody(settings);
+            addBody(detail);
+            return;
+        }
         LinearLayout types = row();
         String[] names = {"OFF", "LOW PASS", "HIGH PASS"};
         for (int i = 0; i < names.length; i++) {
@@ -336,6 +433,13 @@ final class FizrPanel extends LinearLayout {
                 () -> DEFAULTS.value[WET], v -> v + "%");
         filterBlend.base = () -> app.patch.value[WET];
         addBody(tone);
+    }
+
+    private void effectParameter(LinearLayout row, String name, int param, boolean milliseconds) {
+        Fader control = fader(row, name, minimum(param), maximum(param), () -> app.displayedValue(param),
+                v -> app.edit(param, v, false), () -> DEFAULTS.value[param], v -> v + (milliseconds ? " ms" : "%"));
+        control.slider.setKeyProgressIncrement(1);
+        control.base = () -> app.patch.value[param];
     }
 
     private void outputPage() {
@@ -355,7 +459,7 @@ final class FizrPanel extends LinearLayout {
     private void outputCard(LinearLayout row, int index, String name) {
         LinearLayout card = column(getContext());
         card.setBackground(block(getContext(), PANEL, LINE));
-        card.setPadding(dp(getContext(), 6), 0, dp(getContext(), 6), 0);
+        card.setPadding(dp(getContext(), 8), dp(getContext(), 4), dp(getContext(), 8), dp(getContext(), 4));
         card.addView(label(getContext(), name, DIM, 12), new LayoutParams(-1, 0, 1));
         outputReadouts[index] = label(getContext(), "", TEXT, 16);
         card.addView(outputReadouts[index], new LayoutParams(-1, 0, 2));
@@ -366,9 +470,9 @@ final class FizrPanel extends LinearLayout {
         if (outputReadouts[0] == null) return;
         int rate = app.audioRate();
         String[] values = {rate > 0 ? String.format(Locale.US, "%.1f kHz", rate * .001f) : "—",
-                app.running ? "RUNNING" : "PAUSED", app.running && app.telemetry[MASTER] > .001f
+                app.running ? "RUNNING" : "PAUSED", app.outputActive() && app.telemetry[MASTER] > .001f
                 ? String.format(Locale.US, "%.1f dBFS", 20 * Math.log10(app.telemetry[MASTER])) : "−∞ dBFS",
-                String.format(Locale.US, "%.1f dB", app.running ? -20 * Math.log10(Math.max(.001f, app.telemetry[MASTER+1])) + 0.0 : 0),
+                String.format(Locale.US, "%.1f dB", app.outputActive() ? -20 * Math.log10(Math.max(.001f, app.telemetry[MASTER+1])) + 0.0 : 0),
                 Integer.toString(app.audioXruns())};
         for (int i=0; i<values.length; i++) if (!values[i].contentEquals(outputReadouts[i].getText())) outputReadouts[i].setText(values[i]);
     }
@@ -376,13 +480,13 @@ final class FizrPanel extends LinearLayout {
     boolean backFromDetail() {
         if (app.controlClipPage) { closeControlClip(); return true; }
         if (app.mixerOpen) { app.setMixerOpen(false); return true; }
-        if (page == FX_PAGE && fxOutput) { fxOutput = false; show(page); return true; }
+        if (page == FX_PAGE && fxSection != 0) { fxSection = 0; show(page); return true; }
         if (page != SETUP_PAGE || setup == Setup.HOME) return false;
         selectSetup(Setup.HOME);
         return true;
     }
 
-    boolean detailOpen() { return app.mixerOpen || page == FX_PAGE && fxOutput || app.controlClipPage || page == SETUP_PAGE && setup != Setup.HOME; }
+    boolean detailOpen() { return app.mixerOpen || page == FX_PAGE && fxSection != 0 || app.controlClipPage || page == SETUP_PAGE && setup != Setup.HOME; }
 
     private void selectSetup(Setup next) {
         Setup previous = setup;
@@ -442,9 +546,10 @@ final class FizrPanel extends LinearLayout {
         addBody(storage);
         LinearLayout exports = row();
         copyTakes = key(getContext(), "COPY TAKES", app.recording::copyPending);
-        webTransfer = key(getContext(), "WEB TRANSFER", app.files::webTransfer);
+        webTransfer = key(getContext(), "WI-FI SHARE", app.files::webTransfer);
         share(exports, copyTakes, ACTION_HEIGHT);
         share(exports, webTransfer, ACTION_HEIGHT);
+        share(exports, key(getContext(), "USB FINDER", app.files::usbFinder), ACTION_HEIGHT);
         addBody(exports);
     }
 
@@ -478,7 +583,7 @@ final class FizrPanel extends LinearLayout {
             buttonText(copyTakes, pending == 0 ? "COPY TAKES" : "COPY TAKES (" + pending + ")");
             available(copyTakes, !busy && pending > 0);
             buttonText(webTransfer, app.files.webTransferStarting() ? "STARTING..." :
-                    app.files.webTransferActive() ? "WEB TRANSFER ON" : "WEB TRANSFER");
+                    app.files.webTransferActive() ? "WI-FI ON" : "WI-FI SHARE");
             available(webTransfer, !app.files.webTransferStarting());
         }
         if (wave != null) {
@@ -504,16 +609,40 @@ final class FizrPanel extends LinearLayout {
         sceneDuplicate = key(getContext(), "DUPLICATE", app::duplicateScene);
         share(actions, sceneSave, ACTION_HEIGHT);
         share(actions, sceneDuplicate, ACTION_HEIGHT);
-        for (int start = 0; start < FizrScore.SCENES; start += 4) {
+        LinearLayout grid = row();
+        LinearLayout pads = column(getContext());
+        grid.addView(pads, new LayoutParams(0, -2, 1));
+        for (int start = 0; start < FizrScore.PAGE_SIZE; start += 4) {
             LinearLayout slots = row();
             for (int i = start; i < start + 4; i++) {
-                final int slot = i;
-                sceneButtons[i] = sceneKey(slots, slot, () -> app.chooseScene(slot),
-                        () -> app.sceneSlot == slot ? 1 : 0, ACTION_HEIGHT);
+                final int index = i;
+                Button pad = stateKey(slots, "", () -> app.chooseScene(sceneIndex(index)),
+                        () -> (app.sceneSlot == sceneIndex(index) ? 1 : 0)
+                              | (app.score.scenes[sceneIndex(index)] == null ? 0 : 2), Role.SCENE, ACTION_HEIGHT);
+                pad.setOnLongClickListener(v -> {
+                    int slot = sceneIndex(index);
+                    if (app.score.scenes[slot] == null) return false;
+                    FizrScenes.manage(app, slot);
+                    return true;
+                });
+                sceneButtons[i] = pad;
             }
-            addBody(slots);
+            LayoutParams line = new LayoutParams(-1, -2);
+            if (start != 0) line.topMargin = dp(getContext(), GAP);
+            pads.addView(slots, line);
         }
+        LinearLayout pager = column(getContext());
+        LayoutParams rail = new LayoutParams(dp(getContext(), 51), -1);
+        rail.leftMargin = dp(getContext(), GAP);
+        grid.addView(pager, rail);
+        previousPage = sceneArrow(pager, "‹", "Previous page of scenes", -1);
+        pageNumber = label(getContext(), "", DIM, 10);
+        pageNumber.setGravity(Gravity.CENTER);
+        pager.addView(pageNumber, new LayoutParams(-1, dp(getContext(), 16)));
+        nextPage = sceneArrow(pager, "›", "Next page of scenes", 1);
+        addBody(grid);
         LinearLayout organize = row();
+        share(organize, key(getContext(), "SAVE AS", () -> FizrScenes.name(app, app.score.firstEmpty(), true)), ACTION_HEIGHT);
         share(organize, key(getContext(), "LIBRARY", () -> FizrScenes.library(app)), ACTION_HEIGHT);
         addBody(organize);
         rule(body, 4);
@@ -524,7 +653,7 @@ final class FizrPanel extends LinearLayout {
         addBody(timings);
     }
 
-    private boolean clipEditorPage() { return page <= 2 || page == MIX_PAGE || page == FX_PAGE && !fxOutput; }
+    private boolean clipEditorPage() { return page <= 2 || page == MIX_PAGE || page == FX_PAGE && fxSection != 3; }
 
     void openControlClip() {
         if (app.controlClipPage) {
@@ -552,7 +681,7 @@ final class FizrPanel extends LinearLayout {
         }
         app.controlClipPage = false;
         int target = app.clipEditPage;
-        if (target == FX_PAGE) fxOutput = false;
+        if (target == FX_PAGE && fxSection == 3) fxSection = 0;
         show(target);
         if (app.clipEditMixer && target == MIX_PAGE) app.setMixerOpen(true);
         if (app.matrixFocus) return;
@@ -604,9 +733,15 @@ final class FizrPanel extends LinearLayout {
         if (sceneSave != null) {
             boolean saved = app.score.scenes[app.sceneSlot] != null;
             buttonText(sceneSave, saved ? "UPDATE" : "SAVE");
-            available(sceneDuplicate, saved && app.score.firstEmpty() >= 0);
+            available(sceneDuplicate, saved);
+            int pages = app.score.scenes.length / FizrScore.PAGE_SIZE;
+            available(previousPage, app.scenePage > 0);
+            available(nextPage, app.scenePage + 1 < pages);
+            String pageLabel = (app.scenePage + 1) + "/" + pages;
+            if (!pageLabel.contentEquals(pageNumber.getText())) pageNumber.setText(pageLabel);
             for (int i = 0; i < sceneButtons.length; i++) {
-                buttonText(sceneButtons[i], app.score.scenes[i] == null ? number(i) + "  —" : app.score.title(i));
+                int slot = sceneIndex(i);
+                buttonText(sceneButtons[i], app.score.scenes[slot] == null ? number(slot) + "  —" : app.score.title(slot));
             }
         }
         if (clipRecord != null) {
@@ -675,7 +810,9 @@ final class FizrPanel extends LinearLayout {
         column.setBackground(block(c, PANEL, LINE));
         column.setPadding(dp(c, 6), dp(c, 2), dp(c, 6), 0);
         LinearLayout title = column(c);
+        title.setPaddingRelative(dp(c, 2), dp(c, 2), dp(c, 2), 0);
         TextView label = label(c, name, DIM, 12);
+        label.setEllipsize(android.text.TextUtils.TruncateAt.END);
         label.setTypeface(mono(c, true));
         title.addView(label, new LayoutParams(-1, 0, 1));
         TextView value = label(c, "", TEXT, 16);
@@ -735,9 +872,16 @@ final class FizrPanel extends LinearLayout {
         return b;
     }
 
-    private Button sceneKey(LinearLayout row, int slot, Runnable action, IntSupplier selected, int height) {
-        return stateKey(row, number(slot), action,
-                () -> selected.getAsInt() | (app.score.scenes[slot] == null ? 0 : 2), Role.SCENE, height);
+    private int sceneIndex(int pad) { return app.scenePage * FizrScore.PAGE_SIZE + pad; }
+
+    private Button sceneArrow(LinearLayout pager, String text, String description, int delta) {
+        Button arrow = key(getContext(), text, () -> {
+            app.scenePage = Math.max(0, Math.min(app.score.scenes.length / FizrScore.PAGE_SIZE - 1, app.scenePage + delta));
+            refresh();
+        });
+        arrow.setContentDescription(description);
+        pager.addView(arrow, new LayoutParams(-1, 0, 1));
+        return arrow;
     }
 
     private Button choice(LinearLayout row, String name, Runnable action, IntSupplier test) {
@@ -833,6 +977,12 @@ final class FizrPanel extends LinearLayout {
 
     void refresh() {
         boolean clip = app.controlClipPage;
+        if (!clip && page == 1 && nodeInserts && (shownInsertNode != app.node
+                || shownInsertType != app.displayedValue(insert(app.node, INSERT_TYPE)))) {
+            endAdjustment();
+            buildPage();
+            return;
+        }
         boolean contextVisible = clip || clipEditorPage() || page == SCENES_PAGE;
         stopClip.setVisibility(!clip && clipEditorPage() && app.recordClipSlot >= 0 ? VISIBLE : GONE);
         buttonText(controlClip, clip ? "BACK" : app.recordClipSlot >= 0 ? "BACK TO CLIP" : "CONTROL CLIP");
@@ -840,7 +990,7 @@ final class FizrPanel extends LinearLayout {
             String focus = app.matrixFocus ? "MATRIX" : "PANEL";
             String route = (app.route % NODES + 1) + " → " + (app.route / NODES + 1);
             String target = clip || page == SCENES_PAGE ? (clip ? "CLIP · SCENE " : "SCENE ") + number(app.sceneSlot)
-                    : page == FX_PAGE ? "STEREO FILTER" : page == 1 || page == MIX_PAGE ? "NODE " + (app.node + 1) : "ROUTE " + route;
+                    : page == FX_PAGE ? FX_SECTIONS[fxSection] : page == 1 || page == MIX_PAGE ? "NODE " + (app.node + 1) : "ROUTE " + route;
             if (!clip && page == 0 && !app.padEditsRoute) target = "BRUSH";
             if (app.recordClipSlot >= 0) target += " · REC";
             String title = focus + " / " + target;

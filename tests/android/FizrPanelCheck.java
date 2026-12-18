@@ -133,6 +133,69 @@ public final class FizrPanelCheck extends Instrumentation {
         idle();
     }
 
+    // Triples are Android pointer ID and (x,y) in the upper surface's 960 x 540 coordinates.
+    private void mixerTouch(long down, int action, int actionIndex, int... contacts) {
+        int count = contacts.length / 3;
+        MotionEvent.PointerProperties[] ids = new MotionEvent.PointerProperties[count];
+        MotionEvent.PointerCoords[] coords = new MotionEvent.PointerCoords[count];
+        for (int i = 0; i < count; i++) {
+            ids[i] = new MotionEvent.PointerProperties();
+            ids[i].id = contacts[3*i];
+            ids[i].toolType = MotionEvent.TOOL_TYPE_FINGER;
+            coords[i] = new MotionEvent.PointerCoords();
+            coords[i].x = contacts[3*i+1] * upper.getWidth() / 960f;
+            coords[i].y = contacts[3*i+2] * upper.getHeight() / 540f;
+            coords[i].pressure = coords[i].size = 1;
+        }
+        MotionEvent e = MotionEvent.obtain(down, SystemClock.uptimeMillis(),
+                action | (actionIndex << MotionEvent.ACTION_POINTER_INDEX_SHIFT), count, ids, coords,
+                0, 0, 1, 1, 0, 0, android.view.InputDevice.SOURCE_TOUCHSCREEN, 0);
+        upper.dispatchTouchEvent(e);
+        e.recycle();
+    }
+
+    private void recordMixerFaders() {
+        int a = FizrState.node(0, FizrState.LEVEL), b = FizrState.node(2, FizrState.LEVEL);
+        long down = SystemClock.uptimeMillis();
+        ui(() -> {
+            mixerTouch(down, MotionEvent.ACTION_DOWN, 0, 5,80,270);
+            mixerTouch(down, MotionEvent.ACTION_POINTER_DOWN, 1, 5,80,270, 9,280,310);
+            mixerTouch(down, MotionEvent.ACTION_MOVE, 0, 5,280,225, 9,80,370);
+            check(app.patch.value[a] == 80 && app.patch.value[b] == 20, "Crossed fingers lost their strips");
+            FizrClip clip = app.selectedClip();
+            check(clip.lanes.get(a).lastKey().equals(clip.lanes.get(b).lastKey()), "Simultaneous levels recorded on different ticks");
+        });
+        idle();
+        ui(() -> {
+            mixerTouch(down, MotionEvent.ACTION_POINTER_UP, 0, 5,280,225, 9,80,370);
+            mixerTouch(down, MotionEvent.ACTION_POINTER_DOWN, 1, 9,80,370, 5,880,260);
+            mixerTouch(down, MotionEvent.ACTION_MOVE, 0, 9,80,176, 5,880,453);
+            check(app.patch.value[a] == 80 && app.patch.value[b] == 100 && app.patch.value[FizrState.OUT] == 10,
+                    "Lifting the first finger or reusing its ID moved the wrong fader");
+            mixerTouch(down, MotionEvent.ACTION_POINTER_UP, 1, 9,80,176, 5,880,453);
+            mixerTouch(down, MotionEvent.ACTION_UP, 0, 9,80,322);
+            check(app.patch.value[b] == 40 && !app.selectedClip().lanes.containsKey(FizrState.OUT), "Final lift or MAIN automation");
+        });
+        press("UNDO GESTURE");
+        ui(() -> check(!app.selectedClip().lanes.containsKey(a) && !app.selectedClip().lanes.containsKey(b),
+                "Undo split a multi-fader ride"));
+        long next = SystemClock.uptimeMillis();
+        ui(() -> {
+            mixerTouch(next, MotionEvent.ACTION_DOWN, 0, 3,80,300);
+            mixerTouch(next, MotionEvent.ACTION_POINTER_DOWN, 1, 3,80,300, 7,80,176);
+            mixerTouch(next, MotionEvent.ACTION_POINTER_DOWN, 2, 3,80,300, 7,80,176, 9,280,300);
+            mixerTouch(next, MotionEvent.ACTION_MOVE, 0, 3,80,360, 7,80,185, 9,280,225);
+            check(app.patch.value[a] == 24 && app.patch.value[b] == 80, "Second finger stole an occupied strip");
+            mixerTouch(next, MotionEvent.ACTION_CANCEL, 0, 3,80,360, 7,80,185, 9,280,225);
+            mixerTouch(next, MotionEvent.ACTION_DOWN, 0, 4,80,360);
+            mixerTouch(next, MotionEvent.ACTION_UP, 0, 4,80,360);
+            mixerTouch(next, MotionEvent.ACTION_DOWN, 0, 4,80,360);
+            mixerTouch(next, MotionEvent.ACTION_UP, 0, 4,80,360);
+            check(app.patch.value[a] == new FizrState().value[a] && app.patch.value[b] == 80, "Cancel or per-strip double-tap reset");
+            check(app.selectedClip().lanes.containsKey(a) && app.selectedClip().lanes.containsKey(b), "Missing recorded fader lanes");
+        });
+    }
+
     private void ringDrag(float from,float to) {
         ui(() -> {
             long time=SystemClock.uptimeMillis();
@@ -186,6 +249,35 @@ public final class FizrPanelCheck extends Instrumentation {
         idle();
     }
 
+    private void checkModWireFade() {
+        // Sample three positions along the horizontal S1 → D1 wire on the actual upper view.
+        int route = FizrState.route(0, 0);
+        float saved = app.telemetry[route];
+        float scale = Math.min(upper.getWidth() / 960f, upper.getHeight() / 540f);
+        float left = (upper.getWidth() - 960 * scale) * .5f;
+        int y = Math.round((upper.getHeight() - 540 * scale) * .5f + 57 * scale);
+        int[] xs = {175, 275, 375};
+        int[] quiet = new int[xs.length], open = new int[xs.length];
+        try {
+            for (float gain : new float[]{0f, 1f, -1f}) {
+                app.telemetry[route] = gain;
+                Bitmap frame = bitmap(upper);
+                try {
+                    for (int i = 0; i < xs.length; ++i) {
+                        int red = android.graphics.Color.red(frame.getPixel(Math.round(left + xs[i] * scale), y));
+                        if (gain == 0f) {
+                            quiet[i] = red;
+                            check(red > android.graphics.Color.red(FizrStyle.BACK), "Closed MOD wire disappeared");
+                        } else if (gain == 1f) {
+                            open[i] = red;
+                            check(red > quiet[i] + 50, "MOD wire did not brighten along its length");
+                        } else check(red == open[i], "Reversing route polarity changed its brightness");
+                    }
+                } finally { frame.recycle(); }
+            }
+        } finally { app.telemetry[route] = saved; }
+    }
+
     private void panels() {
         press("PATCH");
         ui(() -> {
@@ -217,6 +309,28 @@ public final class FizrPanelCheck extends Instrumentation {
             if (live[0]) break;
         }
         image("wires",upper);
+        press("MOD");
+        ui(() -> {
+            check(!app.showWireScope() && app.editMotion, "MOD left the audio scope active");
+            for (float sample : app.wireSignals) check(sample == 0, "MOD retained GAIN samples");
+            checkModWireFade();
+        });
+        ui(() -> {
+            app.edit(FizrState.DEPTH, 100, true);
+            app.edit(FizrState.RESPONSE, 1, true);
+            app.edit(FizrState.SHAPE, 2, true);
+            app.edit(FizrState.MOTION + FizrState.route(1, 1), -90, true);
+        });
+        idle();
+        image("wires-mod",upper);
+        ui(() -> {
+            app.edit(FizrState.DEPTH, 43, true);
+            app.edit(FizrState.RESPONSE, 0, true);
+            app.edit(FizrState.SHAPE, 1, true);
+            app.edit(FizrState.MOTION + FizrState.route(1, 1), 62, true);
+        });
+        press("GAIN");
+        ui(() -> check(app.showWireScope() && !app.editMotion, "GAIN did not restore the scope"));
         press("Ⅱ PAUSE");
         press("GRID");
         ui(() -> {
@@ -238,6 +352,21 @@ public final class FizrPanelCheck extends Instrumentation {
         press("NODES");
         ui(() -> sameRow("1"));
         image("node",panel);
+        press("INSERT"); press("3"); press("THROAT");
+        ui(() -> check(control("VOWEL").isEnabled() && control("SHIFT") instanceof SeekBar, "Throat editing"));
+        ui(() -> {
+            View trim = control("TRIM");
+            Rect visible = new Rect();
+            check(trim.getLocalVisibleRect(visible) && visible.height() == trim.getHeight(), "Insert trim below the fold");
+        });
+        image("node-insert",panel);
+        press("BYPASS");
+        press("4");
+        ui(() -> check(control("OFF").isSelected() && !control("BYPASS").isEnabled(), "Insert editor followed node"));
+        press("3");
+        ui(() -> check(control("THROAT").isSelected() && app.patch.value[FizrState.insert(2,FizrState.INSERT_BYPASS)] == 1,
+                "Insert or bypass lost when returning to node"));
+        press("BYPASS"); press("OFF"); press("ENGINE");
         ui(() -> {
             app.edit(FizrState.node(app.node,FizrState.LEVEL),19,true);
             View rail = control("LEVEL");
@@ -320,7 +449,39 @@ public final class FizrPanelCheck extends Instrumentation {
         SystemClock.sleep(1300);
         image("analysis",upper);
         press("Ⅱ PAUSE");
-        press("FX"); press("LOW PASS");
+        press("MIX"); press("SENDS"); press("4");
+        ui(() -> {
+            check(control("DELAY SEND").isEnabled() && control("REVERB SEND").isEnabled(), "Missing per-node sends");
+            app.edit(FizrState.DELAY_SEND + app.node, 55, true);
+            check(app.patch.value[FizrState.DELAY_SEND + 3] == 55 && app.patch.value[FizrState.DELAY_SEND] == 0,
+                    "Send targeted the wrong strip");
+        });
+        long sendsDown = SystemClock.uptimeMillis();
+        ui(() -> {
+            int oldLevel = app.patch.value[FizrState.node(0, FizrState.LEVEL)];
+            mixerTouch(sendsDown, MotionEvent.ACTION_DOWN, 0, 2,55,350);
+            mixerTouch(sendsDown, MotionEvent.ACTION_POINTER_DOWN, 1, 2,55,350, 7,102,220);
+            mixerTouch(sendsDown, MotionEvent.ACTION_MOVE, 0, 2,102,234, 7,55,408);
+            mixerTouch(sendsDown, MotionEvent.ACTION_POINTER_UP, 1, 2,102,234, 7,55,408);
+            mixerTouch(sendsDown, MotionEvent.ACTION_UP, 0, 2,102,234);
+            check(app.patch.value[FizrState.DELAY_SEND] == 80 && app.patch.value[FizrState.VERB_SEND] == 20
+                    && oldLevel == app.patch.value[FizrState.node(0, FizrState.LEVEL)], "Paired sends lost pointer ownership");
+        });
+        upperTap(540,46);
+        ui(() -> check(!app.mixSends && app.mixerOpen, "Upper mixer shortcut"));
+        upperTap(540,46);
+        ui(() -> check(app.mixSends && app.mixerOpen, "Upper sends shortcut"));
+        press("4"); image("sends",panel); image("upper-sends",upper);
+        press("FX"); press("DELAY");
+        image("delay",panel);
+        ui(() -> check(((SeekBar) control("TIME")).getMax() == 1999 && control("FEEDBACK").isEnabled(), "Delay time range"));
+        press("REVERB");
+        press("PLATE");
+        ui(() -> check(app.patch.value[FizrState.VERB_TYPE] == 0 && ((SeekBar)control("DECAY")).getMax() == 7880
+                && control("PRE-DELAY").isEnabled() && control("WIDTH").isEnabled(), "Plate controls"));
+        image("reverb",panel);
+        press("ROOM");
+        press("FILTER"); press("LOW PASS");
         ui(() -> check(app.patch.value[FizrState.FILTER]==1 && control("CUTOFF").isEnabled(),"Filter effect"));
         image("fx",panel);
         press("OUTPUT");
@@ -329,6 +490,20 @@ public final class FizrPanelCheck extends Instrumentation {
         press("SCENES");
         press("SAVE"); dialogClick("SAVE SCENE","SAVE");
         press("DUPLICATE");
+        String[] names = {"Scatter", "Fissure", "Pulse", "Orbit", "Fracture", "Drift", "Glass"};
+        for (String name : names) {
+            press("DUPLICATE");
+            ui(() -> app.renameScene(app.sceneSlot, name));
+        }
+        ui(() -> check(app.sceneSlot == 8 && app.scenePage == 1, "Ninth scene did not open page two"));
+        press("Previous page of scenes");
+        ui(() -> check(app.sceneSlot == 8 && app.scenePage == 0, "Paging changed the sounding scene"));
+        press("Next page of scenes");
+        press("SEQUENCE"); upperPress("ADD SCENE"); dialogClick("ADD SCENE","9   Glass");
+        ui(() -> check(app.score.sceneAt[0] == 8, "Sequence assignment from second page"));
+        upperPress("REMOVE STEP"); upperPress("CLOSE VIEW");
+        press("Previous page of scenes");
+        press("Scene 1 copy");
         image("scenes", panel);
         press("LIBRARY"); dialogClick("SCENE LIBRARY","2   Scene 1 copy"); dialogClick("Scene 1 copy","RENAME"); dialogClick("RENAME SCENE","RENAME"); dialogClick("SCENE LIBRARY","BACK");
         press("SEQUENCE");
@@ -381,10 +556,7 @@ public final class FizrPanelCheck extends Instrumentation {
         ui(() -> check(app.mixerOpen && app.controlClipPage && control("MIX").isSelected(), "Clip controls replaced Mix"));
         press("RECORD"); press("BACK TO CLIP");
         ui(() -> check(app.mixerOpen && app.controlClipPage && app.recordClipSlot == app.sceneSlot, "Recording lost upper mixer"));
-        upperTap(80,360);
-        SystemClock.sleep(android.view.ViewConfiguration.getDoubleTapTimeout() + 100);
-        idle();
-        ui(() -> check(app.selectedClip().lanes.containsKey(FizrState.node(0,FizrState.LEVEL)), "Upper fader was not recorded"));
+        recordMixerFaders();
         image("mix-clip-upper",upper); image("mix-clip-lower",panel);
         press("STOP REC");
         ui(() -> check(app.mixerOpen && app.recordClipSlot < 0, "Stopping the clip hid the upper mixer"));
@@ -392,7 +564,16 @@ public final class FizrPanelCheck extends Instrumentation {
         press("FX"); press("CONTROL CLIP"); press("RECORD");
         ui(() -> { check(app.recordClipSlot == app.sceneSlot,"FX record did not return to editor");
                    app.edit(FizrState.CUTOFF, 31, true); });
+        press("NODES"); press("INSERT"); press("8"); press("THROAT");
+        ui(() -> app.edit(FizrState.insertMacro(7,4,1), 83,true));
+        ui(() -> check(app.selectedClip().lanes.containsKey(FizrState.insertMacro(7,4,1)), "Node 8 vowel recording"));
+        press("ENGINE"); press("FX"); press("DELAY");
+        ui(() -> app.edit(FizrState.DELAY_MS, 714, true));
+        press("MIX"); press("SENDS"); press("7");
+        ui(() -> app.edit(FizrState.VERB_SEND + app.node, 66, true));
         press("STOP REC");
+        ui(() -> check(app.selectedClip().lanes.containsKey(FizrState.DELAY_MS) &&
+                        app.selectedClip().lanes.containsKey(FizrState.VERB_SEND + 6), "Send and delay clip automation"));
         ui(() -> check(app.selectedClip().lanes.containsKey(FizrState.CUTOFF) &&
                         !app.selectedClip().lanes.containsKey(FizrState.PAN_SLOT), "Filter automation polluted pan lanes"));
         press("Ⅱ PAUSE");

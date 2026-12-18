@@ -65,6 +65,8 @@ final class FizrFolder {
         }
     }
 
+    Uri root() { return root; }
+
     void ensureLibrary() throws IOException {
         directory(root, PROJECTS);
         directory(root, RECORDINGS);

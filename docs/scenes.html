@@ -26,11 +26,16 @@
     <div class="page-shell">
       <main class="content" id="content">
         <h1>Scenes, sequence, and clips</h1>
-        <p class="lead">Save a patch into one of eight scene slots, record its control movements, and use the sequencer to cut or fade between the results.</p>
+        <p class="lead">Save a patch as a named scene, record its control movements, and use the sequencer to cut or fade between the results.</p>
 
         <h2 id="live-scenes">Live scenes</h2>
-        <p>Open <strong>SCENES → LIVE</strong>. Select an empty slot, tap <strong>SAVE</strong>, enter a name and confirm. Tap a saved slot to recall it, and use <strong>UPDATE</strong> to store an edit to that scene. <strong>DUPLICATE</strong> copies the selected scene and its clip to the first free slot.</p>
-        <p>Set <strong>RECALL FADE</strong> for switches between live scenes. A scene stores the patch and pan settings. During recall, the current <strong>OUTPUT</strong> setting controls the final mix.</p>
+        <p>Open <strong>SCENES → LIVE</strong>. Select an empty slot, tap <strong>SAVE</strong>, enter a name and confirm. Tap a saved slot to recall it, and use <strong>UPDATE</strong> to store an edit to that scene. <strong>DUPLICATE</strong> copies the selected scene and its clip to the first free slot. <strong>SAVE AS</strong> stores the current patch under a new name. Both actions add another page when the existing slots are full.</p>
+        <p>Use the <strong>‹</strong> and <strong>›</strong> arrows beside the eight scene pads to browse pages while the current scene plays. The fraction between the arrows shows the page you are viewing. Tap a named pad to recall it, or hold it for Recall, Rename and Delete.</p>
+        <figure class="screen">
+          <a class="figure-link" href="images/scenes.webp"><img src="images/scenes.webp" width="1240" height="1080" alt="First of two scene pages, with the eight scene pads and navigation arrows on the right." loading="lazy" decoding="async"></a>
+          <figcaption>Scene 02 is selected. Use the right-hand arrows to look through the library during playback.</figcaption>
+        </figure>
+        <p>Set <strong>RECALL FADE</strong> for switches between live scenes. A scene stores its patch, pan positions, delay and reverb sends, and effect settings. During recall, the current <strong>OUTPUT</strong> setting controls the final mix.</p>
 
         <p><strong>LIBRARY</strong> lists saved scenes by slot and name. Select one to recall, rename or delete it. Deletion asks for confirmation and removes that scene’s clip and sequence steps. <strong>LIBRARY → SAVE AS</strong> saves the current working sound and its selected scene’s clip under a new name in a free slot.</p>
         <h2 id="sequence">Scene sequence</h2>
@@ -41,12 +46,13 @@
           <figcaption>The marker shows the sounding step. The underline shows the step selected for editing.</figcaption>
         </figure>
         <ol>
-          <li>Open <strong>SCENES → SEQUENCE</strong> on the lower screen. On the upper screen, tap <strong>ADD SCENE</strong> and choose a saved scene. Each project holds one looping sequence of up to 16 steps.</li>
+          <li>Open <strong>SCENES → SEQUENCE</strong> on the lower screen. On the upper screen, tap <strong>ADD SCENE</strong> and choose a saved scene from any page. Each project holds one looping sequence of up to 16 steps.</li>
           <li>Tap a step number to select it, its scene name to reassign it, or its <strong>STEP FADE</strong> value to set the incoming fade. The arrows move the scene and its fade together. <strong>REMOVE STEP</strong> removes the selected entry. The saved scene remains available.</li>
           <li>Tap <strong>STEP RATE</strong> to set the speed for the whole sequence. Step 1’s fade also controls the return from the last step. Consecutive steps with the same scene let its feedback and Control Clip continue.</li>
-          <li><strong>Play ▶</strong> starts at step 1. <strong>Pause Ⅱ</strong> holds the step and clip position and fades the sound to silence. Play resumes there. <strong>Rewind ↤</strong> restarts at step 1 during playback or pause. <strong>Stop ■</strong> returns to the working patch and keeps audio running.</li>
+          <li><strong>Play ▶</strong> starts at step 1. <strong>Pause Ⅱ</strong> holds the step and clip position while the delay and reverb tails continue to sound. Play resumes there. <strong>Rewind ↤</strong> restarts at step 1 during playback or pause. <strong>Stop ■</strong> returns to the working patch and keeps audio running.</li>
           <li>Choose <strong>CLOSE VIEW</strong> or press <kbd>B</kbd> to return to the previous upper surface. The lower status line shows the current step and scene during playback. Open Sequence again to continue editing.</li>
         </ol>
+        <p>To give a scene more time without restarting its Control Clip, place the same scene in adjacent steps. For example, at 2 Hz, two steps of scene A followed by one of scene B give A one second and B half a second before the sequence loops. Use <strong>Pause</strong> to hold your place. Use <strong>Stop</strong> to hear the patch you were playing before you started the sequence.</p>
         <p>Step rate is in Hz. At 2 Hz, a new step starts every 500 ms. Set the fade to 0 ms for a cut with a brief de-click. Fades can last up to two step periods. The readout shows <strong>CAP</strong> when it reduces a longer requested fade to that limit.</p>
         <p>Up to three independent feedback networks can sound during overlaps. With the editor closed, the upper patch shows the incoming scene as the previous one tails away. Edit main output or the step rate while the sequence runs. Editing the sounding patch ends the sequence and carries the edit forward.</p>
 
@@ -59,14 +65,14 @@
         </figure>
         <ol>
           <li>Save or recall a scene under <strong>SCENES → LIVE</strong>. Choose <strong>CONTROL CLIP</strong> at the right of the footer. Clip controls open on the lower screen. The upper mixer, pan ring, or other surface stays in place. The footer now reads <strong>BACK</strong>. Each scene has one Control Clip.</li>
-          <li>Set <strong>CLIP LENGTH</strong> and tap <strong>RECORD</strong>. If you opened the clip from an editable page, its controls return as recording starts. From Setup or Scenes, choose <strong>EDIT CONTROLS</strong> to return to a parameter editor. Paint or trim a route, adjust a node or motion control, rotate the stereo pan ring, mute a strip, or sweep the filter cutoff.</li>
-          <li>Use <strong>BACK TO CLIP</strong> to check the playhead and <strong>EDIT CONTROLS</strong> to return to the editor. Tap <strong>STOP REC</strong> in the Patch, Nodes, Motion, Mix or FX Filter header, or on the clip page, to save the automation. <strong>REWIND</strong> returns a playing clip to its start.</li>
+          <li>Set <strong>CLIP LENGTH</strong> and tap <strong>RECORD</strong>. If you opened the clip from an editable page, its controls return as recording starts. From Setup or Scenes, choose <strong>EDIT CONTROLS</strong> to return to a parameter editor. Paint or trim a route, adjust a node or motion control, rotate the stereo pan ring, mute a strip, raise a node’s reverb send, or change the delay time.</li>
+          <li>Use <strong>BACK TO CLIP</strong> to check the playhead and <strong>EDIT CONTROLS</strong> to return to the editor. Tap <strong>STOP REC</strong> in the Patch, Nodes, Motion, Mix or FX editor header, or on the clip page, to save the automation. <strong>REWIND</strong> returns a playing clip to its start.</li>
         </ol>
         <figure class="screen">
           <a class="figure-link" href="images/mixer-clip.webp">
             <img src="images/mixer-clip.webp" width="3160" height="1080" alt="Thor’s upper eight-node mixer alongside the lower Control Clip page, with a node level recorded in the scene clip." loading="lazy" decoding="async">
           </a>
-          <figcaption>Open MIX, then CONTROL CLIP. Once recording, BACK TO CLIP lets you check the take while you continue moving the upper faders.</figcaption>
+          <figcaption>Open MIX, then CONTROL CLIP. Once recording, BACK TO CLIP lets you check the take while you continue moving the upper faders. Move two or more node faders together to record their levels on separate automation lanes.</figcaption>
         </figure>
         <p>A new gesture replaces that control’s previous movement. <strong>UNDO GESTURE</strong>
         reverses the latest gesture during recording. In matrix focus, <kbd>Select</kbd> also

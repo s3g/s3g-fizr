@@ -48,6 +48,7 @@ final class FizrFiles {
     boolean linked() { return owner.projectPreference(TREE, null) != null; }
     boolean busy() { return pending > 0; }
     void close() {
+        stopUsbShare();
         stopWebTransfer();
         worker.shutdown();
     }
@@ -61,23 +62,10 @@ final class FizrFiles {
             showWebTransfer();
             return;
         }
-        FizrDialog dialog = new FizrDialog(owner, "WEB TRANSFER");
-        transferDialog = dialog;
-        LinearLayout content = dialog.body;
-        transferText(content, "Choose how the computer connects to FIZR.", DIM);
-        transferButton(content, "WI-FI", () -> {
-            dialog.dismiss();
-            startWebTransfer(true);
-        });
-        transferButton(content, "USB", () -> {
-            dialog.dismiss();
-            startWebTransfer(false);
-        });
-        dialog.actionButton("CANCEL", false, dialog::dismiss);
-        dialog.show();
+        startWebTransfer();
     }
 
-    private void startWebTransfer(boolean wifi) {
+    private void startWebTransfer() {
         if (worker.isShutdown()) return;
         int request = ++transferRequest;
         transferStarting = true;
@@ -87,7 +75,7 @@ final class FizrFiles {
             FizrWebShare result = null;
             String problem = null;
             try {
-                InetAddress address = wifi ? wifiAddress() : InetAddress.getByName("127.0.0.1");
+                InetAddress address = wifiAddress();
                 FizrFolder folder = linkedTree == null ? null : new FizrFolder(owner.getContentResolver(), linkedTree);
                 if (folder != null) folder.ensureLibrary();
                 result = new FizrWebShare(owner.getAssets()::open, address, FizrWebShare.PORT,
@@ -131,19 +119,10 @@ final class FizrFiles {
     }
 
     private void showWebTransfer() {
-        FizrDialog dialog = new FizrDialog(owner, transfer.wifi ? "WEB TRANSFER  /  WI-FI" : "WEB TRANSFER  /  USB");
+        FizrDialog dialog = new FizrDialog(owner, "WI-FI FILE SHARING");
         transferDialog = dialog;
-        LinearLayout content = dialog.body;
-        if (transfer.wifi) {
-            transferText(content, "Open on a computer on the same Wi-Fi:", DIM);
-            transferText(content, transfer.url(), TEXT);
-        } else {
-            transferText(content, "With USB debugging on, run on the computer:", DIM);
-            transferText(content, "python3 scripts/usb-share.py", TEXT);
-            transferText(content, "http://127.0.0.1:8767/", TEXT);
-        }
-        transferText(content, "PAIRING CODE    " + transfer.code, HIT);
-        if (!linked()) transferText(content, "Link a folder with APP FOLDER to receive files.", DIM);
+        transferText(dialog.body, transfer.url(), TEXT);
+        transferText(dialog.body, "PAIRING CODE    " + transfer.code, HIT);
         dialog.actionButton("DONE", false, dialog::dismiss);
         dialog.actionButton("STOP SHARING", false, () -> {
             stopWebTransfer();
@@ -171,13 +150,38 @@ final class FizrFiles {
         content.addView(line, new LinearLayout.LayoutParams(-1, -2));
     }
 
-    private void transferButton(LinearLayout content, String title, Runnable action) {
-        LinearLayout.LayoutParams layout = new LinearLayout.LayoutParams(-1, dp(owner, 44));
-        layout.topMargin = dp(owner, 5);
-        content.addView(key(owner, title, action), layout);
+    private com.s3g.finder.UsbShare usbShare;
+    private boolean linkForUsb;
+
+    private void stopUsbShare() {
+        if (usbShare != null) { usbShare.close(); usbShare = null; }
+    }
+
+    void usbFinder() {
+        if (busy()) return;
+        if (!linked()) { chooseFolder(); linkForUsb = true; return; }
+        if (usbShare != null) { showUsb(); return; }
+        Uri selected = tree();
+        work(() -> {
+            FizrFolder folder = new FizrFolder(owner.getContentResolver(), selected);
+            folder.ensureLibrary();
+            return folder.root();
+        }, root -> {
+            try { usbShare = new com.s3g.finder.UsbShare(owner, root, "FIZR"); showUsb(); }
+            catch (IOException failure) { owner.fileMessage("USB share: " + failure.getMessage()); }
+        });
+    }
+
+    private void showUsb() {
+        FizrDialog dialog = new FizrDialog(owner, "USB FINDER");
+        transferText(dialog.body, "On your Mac, open Mount FIZR.command. Eject s3g FIZR in Finder when finished.", TEXT);
+        dialog.actionButton("DONE", false, dialog::dismiss);
+        dialog.actionButton("STOP SHARING", false, () -> { stopUsbShare(); dialog.dismiss(); });
+        dialog.show();
     }
 
     void chooseFolder() {
+        linkForUsb = false;
         if (busy()) return;
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
@@ -192,6 +196,8 @@ final class FizrFiles {
     }
 
     void folderResult(int result, Intent data) {
+        boolean forUsb = linkForUsb;
+        linkForUsb = false;
         if (result != Activity.RESULT_OK || data == null || data.getData() == null) return;
         Uri tree = data.getData();
         int rights = data.getFlags() & (Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
@@ -207,8 +213,11 @@ final class FizrFiles {
             return tree.toString();
         }, path -> {
             if (!path.equals(owner.projectPreference(TREE, null))) owner.setProjectPreference(CURRENT, null);
+            stopUsbShare();
+            stopWebTransfer();
             owner.setProjectPreference(TREE, path);
             owner.fileMessage("FIZR folder ready");
+            if (forUsb) usbFinder();
         });
     }
 

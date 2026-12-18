@@ -121,6 +121,12 @@ public:
 
     const Patch& controls() const noexcept { return decks_[lead_].engine.controls(); }
 
+    bool pendingAudio() const noexcept {
+        for (const auto& deck : decks_)
+            if (deck.audible() && deck.engine.pendingAudio()) return true;
+        return false;
+    }
+
     int soundingDecks() const noexcept {
         int total = 0;
         for (const auto& deck : decks_) total += deck.audible() ? 1 : 0;
@@ -146,7 +152,7 @@ public:
 
     void render(float* stereo, int frames, bool running, WireScope* scope = nullptr) noexcept {
         while (frames > 0) {
-            startQueued();
+            if (running) startQueued();
             if (soundingDecks() == 1 && decks_[lead_].remaining == 0) {
                 decks_[lead_].render(stereo, frames, running, scope, clipFor(decks_[lead_].slot), rate_);
                 meterOutput(stereo, frames);
@@ -155,7 +161,7 @@ public:
 
             int count = std::min(frames, ScratchFrames);
             for (int i = 0; i < DeckCount; ++i) {
-                if (decks_[i].remaining > 0) count = std::min(count, decks_[i].remaining);
+                if (running && decks_[i].remaining > 0) count = std::min(count, decks_[i].remaining);
             }
             std::array<bool, DeckCount> audible{};
             for (int i = 0; i < DeckCount; ++i) {
@@ -171,7 +177,7 @@ public:
                     const float gain = static_cast<float>(std::sqrt(decks_[j].power / total));
                     left += scratch_[j][2 * i] * gain;
                     right += scratch_[j][2 * i + 1] * gain;
-                    decks_[j].advance();
+                    if (running) decks_[j].advance();
                 }
                 stereo[2 * i] = left;
                 stereo[2 * i + 1] = right;
@@ -258,8 +264,12 @@ private:
         }
     };
 
+    const ControlClip emptyClip_{};
+
     const ControlClip* clipFor(int slot) const noexcept {
-        return clips_ != nullptr && slot >= 0 && slot < SceneSlots ? &(*clips_)[slot] : nullptr;
+        if (!clips_ || slot < 0) return nullptr;
+        const auto entry = clips_->find(slot);
+        return entry == clips_->end() ? &emptyClip_ : entry->second.get();
     }
 
     int cachedDeck(const Patch& patch, int slot) const noexcept {
@@ -337,27 +347,6 @@ private:
 
 // Ramp only the transport edges. Once silent, the callback can leave the scene
 // clock, feedback networks and clip playheads at the exact frame to resume.
-class SequencePause {
-public:
-    void prepare(int rate) noexcept { length_ = level_ = std::max(1, rate / 250); }
-    int renderFrames(int frames, bool paused) const noexcept {
-        return paused ? std::min(frames, level_) : frames;
-    }
-    void apply(float* stereo, int frames, bool paused) noexcept {
-        if (!paused && level_ == length_) return;
-        int edge = std::min(frames, paused ? level_ : length_ - level_);
-        for (int i = 0; i < edge; i++) {
-            level_ += paused ? -1 : 1;
-            float gain = static_cast<float>(level_) / length_;
-            stereo[i * 2] *= gain;
-            stereo[i * 2 + 1] *= gain;
-        }
-        if (paused) std::fill(stereo + edge * 2, stereo + frames * 2, 0.f);
-    }
-private:
-    int level_ = 1, length_ = 1;
-};
-
 class ScenePlayer {
 public:
     void prepare(int rate) noexcept {

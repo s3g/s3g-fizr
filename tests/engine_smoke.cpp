@@ -78,6 +78,167 @@ void checkMonitorMix(int rate) {
     assert(std::any_of(b.begin(), b.end(), [](float sample){ return std::abs(sample) > .00001f; }));
 }
 
+void checkNodeInserts(int rate) {
+    NodeInsert slot;
+    slot.reset(rate);
+    std::array<float, NodeInsert::Stride> settings{};
+    for (int type = NodeInsert::Wool; type <= NodeInsert::Throat; ++type) {
+        const int macro = NodeInsert::Macros + (type - 1) * 3;
+        settings[macro] = .75f; settings[macro + 1] = .66f; settings[macro + 2] = .8f;
+    }
+    float previous = .2f;
+    for (int type : {1, 3, 2, 4, 0}) {
+        settings[NodeInsert::Kind] = type;
+        slot.set(settings.data(), false);
+        for (int i = 0; i < rate / 12; ++i) {
+            const float current = slot.process(.2f);
+            assert(std::isfinite(current) && std::abs(current) <= 1.f);
+            assert(std::abs(current - previous) < .025f);
+            previous = current;
+        }
+    }
+    assert(previous == .2f);
+    // Compare actual audio with the inserted node muted. Only its wire can carry the change.
+    auto patch = starter();
+    std::fill_n(patch.begin(), Routes, 0.f);
+    patch[1 * Nodes] = 1.f;
+    patch[Shape] = 0;
+    patch[Solo + 1] = 1;
+    for (int type = NodeInsert::Wool; type <= NodeInsert::Throat; ++type) {
+        Engine dry, wet;
+        dry.prepare(rate); wet.prepare(rate);
+        patch[InsertOffset] = type;
+        std::copy(settings.begin() + NodeInsert::Macros, settings.end(), patch.begin() + InsertOffset + NodeInsert::Macros);
+        patch[InsertOffset + NodeInsert::Bypass] = 1;
+        dry.startScene(patch);
+        patch[InsertOffset + NodeInsert::Bypass] = 0;
+        wet.startScene(patch);
+        std::array<float, 512> a{}, b{};
+        double difference = 0;
+        for (int j = 0; j < 18; ++j) {
+            dry.render(a.data(), 256, true); wet.render(b.data(), 256, true);
+            for (size_t i = 0; i < a.size(); ++i) difference += std::abs(a[i] - b[i]);
+        }
+        assert(difference > .01);
+        patch[InsertOffset] = 0;
+        wet.startScene(patch);
+        patch[InsertOffset] = type;
+        patch[InsertOffset + NodeInsert::Bypass] = 1;
+        dry.startScene(patch);
+        wet.render(a.data(), 256, true); dry.render(b.data(), 256, true);
+        assert(a == b);
+    }
+
+    // An insert switch is a step. Macro lanes interpolate even when their type is dormant.
+    const int id = InsertOffset + 7 * NodeInsert::Stride;
+    ClipPacket packet{};
+    packet[0] = 1000; packet[1] = 4;
+    const std::array<float,12> points{float(id),0,1,float(id),2048,4,
+        float(id+NodeInsert::Macros),0,0,float(id+NodeInsert::Macros),2048,1};
+    std::copy(points.begin(), points.end(), packet.begin()+2);
+    ControlClip clip;
+    clip.load(packet, 1); clip.apply(patch, 1024);
+    assert(patch[id] == 1 && patch[id+NodeInsert::Macros] == .5f);
+    clip.apply(patch, 2048);
+    assert(patch[id] == 4);
+
+    // Stress all eight slots while changing processors faster than a selector fade.
+    Engine network;
+    patch = starter(); patch[Level] = 1; patch[Regen] = 1;
+    network.prepare(rate); network.startScene(patch);
+    for (int j = 0; j < 320; ++j) {
+        for (int n = 0; n < Nodes; ++n) {
+            const int base = InsertOffset + n * NodeInsert::Stride;
+            patch[base] = 1 + (n + j / ((j % 7 == 0) ? 2 : 15)) % 4;
+            patch[base + NodeInsert::Trim] = 6;
+            std::fill_n(patch.begin() + base + NodeInsert::Macros, 12, 1.f);
+        }
+        network.setPatch(patch); block(network);
+    }
+}
+
+void checkSendEffects(int rate) {
+    SendEffects fx;
+    fx.prepare(rate);
+    fx.settings(125, .5f, 1, 1, 1, 1, 1350, 0, .55f, .8f, 1, true);
+    for (int i = 0; i <= rate / 4; ++i) {
+        float l = 0, r = 0;
+        fx.process(i == 0 ? 1.f : 0.f, 0, 0, 0, l, r);
+        if (i < rate / 8) assert(l == 0 && r == 0);
+        if (i == rate / 8) assert(std::abs(l - .505f) < .00001f && r == 0);
+        if (i == rate / 4) assert(std::abs(r - .505f * .505f * .5f) < .00001f);
+    }
+    fx.reset();
+    double early = 0, late = 0, difference = 0;
+    for (int i = 0; i < rate * 2; ++i) {
+        float l = 0, r = 0;
+        fx.process(0, 0, i == 0 ? 1.f : 0.f, 0, l, r);
+        assert(std::isfinite(l) && std::isfinite(r));
+        if (i < rate) early += l*l + r*r;
+        else late += l*l + r*r;
+        difference += std::abs(l-r);
+    }
+    assert(early > .01 && late > 0 && late < early && difference > .1);
+    fx.reset();
+    float l = 0, r = 0;
+    for (int i = 0; i < rate / 2; ++i) fx.process(0, 0, 0, 0, l, r);
+    assert(l == 0 && r == 0);
+
+    // Verify the per-node tap and mute in the actual renderer.
+    Engine dry, wet;
+    dry.prepare(rate);
+    wet.prepare(rate);
+    auto patch = starter();
+    patch[DelayMs] = 10;
+    patch[DelayReturn] = 1;
+    for (bool muted : {false, true}) {
+        patch[Mute + 3] = muted ? 1.f : 0.f;
+        patch[DelaySend + 3] = 0;
+        dry.startScene(patch);
+        patch[DelaySend + 3] = 1;
+        wet.startScene(patch);
+        bool differs = false;
+        for (int block = 0; block < 35; ++block) {
+            std::array<float, 512> a{}, b{};
+            dry.render(a.data(), 256, true);
+            wet.render(b.data(), 256, true);
+            if (a != b) differs = true;
+        }
+        assert(differs == !muted);
+    }
+}
+
+void checkPausedReturns(int rate) {
+    for (int effect = 0; effect < 3; ++effect) {
+        SceneMixer mixer;
+        mixer.prepare(rate);
+        auto patch = starter();
+        patch[DelayMs] = 275;
+        patch[DelayReturn] = patch[VerbReturn] = 1;
+        patch[DelayTone] = .58f;
+        patch[VerbTone] = .55f;
+        patch[VerbWidth] = .8f;
+        patch[VerbType] = effect == 2;
+        patch[Decay] = 1350;
+        patch[effect == 0 ? DelaySend : VerbSend] = 1;
+        mixer.setPatch(patch, 13);
+        mixer.reseed();
+        std::array<float, 256> stereo{};
+        for (int i = 0; i < rate / 6; i += 128) mixer.render(stereo.data(), 128, true);
+        const float phase = mixer.readout()[Routes];
+        float peak = 0;
+        for (int i = 0; i < rate / 2; i += 128) {
+            mixer.render(stereo.data(), 128, false);
+            if (i >= rate / 5)
+                for (float v : stereo) peak = std::max(peak, std::abs(v));
+        }
+        assert(peak > .00001f && mixer.readout()[Routes] == phase);
+        mixer.resetSignal();
+        mixer.render(stereo.data(), 128, false);
+        for (float v : stereo) assert(v == 0);
+    }
+}
+
 void checkWireScope(int rate) {
     Engine network, reference;
     WireScope scope;
@@ -239,29 +400,15 @@ void checkSceneTiming(int rate) {
 
     player.rewind();
     render(period / 2);
-    SequencePause hold;
-    hold.prepare(rate);
-    std::array<float, 256> block;
-    const int edge = rate / 250;
+    std::array<float, 256> heldAudio{};
     for (int i = 0; i < period * 2; i += 128) {
-        block.fill(1.f);
-        int audible = hold.renderFrames(128, true);
-        render(audible);
-        hold.apply(block.data(), 128, true);
-        for (int t = 0; t < 128; t++) {
-            const float expected = static_cast<float>(std::max(0, edge - i - t - 1)) / edge;
-            assert(std::abs(block[t * 2] - expected) < .00001f);
-        }
+        mixer.render(heldAudio.data(), 128, false);
         assert(player.step() == 0);
     }
-    render(period - period / 2 - edge);
+    render(period - period / 2);
     assert(player.step() == 0);
     render(1);
     assert(player.step() == 1);
-    assert(hold.renderFrames(128, false) == 128);
-    block.fill(1.f);
-    hold.apply(block.data(), 128, false);
-    assert(block.front() > 0 && block.front() < .01f && block.back() > block.front());
 
     // A new scene never interrupts all three layers at once during a live overlap.
     SceneMixer live;
@@ -282,7 +429,7 @@ void checkSceneTiming(int rate) {
 }
 
 void checkControlClip(int rate) {
-    ClipBank clips;
+    ClipLibrary clips;
     ClipPacket packet{};
     packet[0] = 250;
     packet[1] = 2;
@@ -292,12 +439,13 @@ void checkControlClip(int rate) {
     packet[5] = 0;
     packet[6] = ClipTicks / 2;
     packet[7] = .7f;
-    clips[0].load(packet, 1);
+    clips.edit(0, packet);
     packet[4] = .3f;
     packet[7] = -.3f;
-    clips[1].load(packet, 1);
+    clips.edit(73, packet);
+    clips.publish();
     SceneMixer mixer;
-    mixer.useClips(clips);
+    mixer.useClips(clips.read());
     mixer.prepare(rate);
     const auto patch = starter();
     mixer.setPatch(patch, 0);
@@ -318,11 +466,13 @@ void checkControlClip(int rate) {
     assert(mixer.controls()[0] == .7f);
     render(period / 4 + 1);
     assert(mixer.controls()[0] == -.7f && mixer.clipTick() < 2);
-    mixer.recall(patch, rate / 10, 1);
+    mixer.recall(patch, rate / 10, 73);
     render(1);
     assert(mixer.soundingDecks() == 2 && mixer.controls()[0] == .3f);
     packet[1] = 0;
-    clips[1].load(packet, 2);
+    clips.edit(73, packet);
+    clips.publish();
+    mixer.useClips(clips.read());
     render(64);
     assert(mixer.controls()[0] == patch[0]);
 }
@@ -372,6 +522,37 @@ void checkMotionResponses(int rate) {
         if (response == 2) assert(low >= 0.f && low < .01f);
     }
 
+    // MOD wire brightness uses the same signed, normalized route gain that mixes the audio.
+    patch[Shape] = 2;
+    patch[Hold] = 1;
+    patch[Response] = 1;
+    patch[0] = -.8f;
+    patch[1] = -.9f;
+    const float base = patch[0] * (1.45f / (1.7f + .23f));
+    Engine held;
+    held.prepare(rate);
+    for (float weight : {-1.f, 0.f, 1.f}) {
+        patch[MotionOffset] = weight;
+        held.startScene(patch);
+        // At phase zero the chase is centered on route zero. Full negative SWING inverts it.
+        const float expected = weight < 0.f ? -base : base;
+        assert(std::abs(held.readout()[0] - expected) < .00001f);
+        block(held);
+        assert(std::abs(held.readout()[0] - expected) < .00001f);
+    }
+    patch[MotionOffset] = -1.f;
+    patch[Response] = 2;
+    held.setPatch(patch);
+    for (int i = 0; i < rate / 2048; ++i) block(held);
+    assert(std::abs(held.readout()[0]) < .00001f);
+    patch[Shape] = 0;
+    held.startScene(patch);
+    assert(std::abs(held.readout()[0] - base) < .00001f);
+    patch[Shape] = 1;
+    patch[Depth] = 0;
+    held.startScene(patch);
+    assert(std::abs(held.readout()[0] - base) < .00001f);
+    patch[Hold] = 0;
     Engine standard, fast;
     standard.prepare(rate);
     fast.prepare(rate);
@@ -552,6 +733,9 @@ int main() {
     for (int rate : {48000, 96000}) {
         checkAnalysisTap(rate);
         checkMonitorMix(rate);
+        checkNodeInserts(rate);
+        checkSendEffects(rate);
+        checkPausedReturns(rate);
         checkWireScope(rate);
         checkCrossfade(rate);
         checkSceneTiming(rate);

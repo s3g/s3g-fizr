@@ -27,8 +27,36 @@ public final class PatchCheck {
         if (!Arrays.equals(FizrState.decode(patch.encode().replace(",-74,", ",broken,")).value, new FizrState().value)) {
             throw new AssertionError("Invalid saved patch did not restore defaults");
         }
+        int insertNode = NODES - 1;
+        patch.set(insert(insertNode, INSERT_TYPE), 4);
+        patch.set(insertMacro(insertNode, 4, 2), -64);
+        patch.set(insert(insertNode, INSERT_TRIM), -7);
+        patch.set(insertMacro(insertNode, 1, 0), 36);
+        patch.pack(frame);
+        FizrState unpacked = new FizrState();
+        unpacked.unpack(frame);
+        if (!Arrays.equals(unpacked.value, patch.value) || frame[insert(insertNode, INSERT_TYPE)] != 4
+                || frame[insert(insertNode, INSERT_TRIM)] != -7 || Math.abs(frame[insertMacro(insertNode, 4, 2)] + .64f) > .00001f)
+            throw new AssertionError("Insert macro packing, type or trim");
+        FizrState old = decode(String.join(",", Arrays.copyOf(patch.encode().split(","), INSERT + 1)));
+        if (!Arrays.equals(Arrays.copyOf(old.value, INSERT), Arrays.copyOf(patch.value, INSERT))
+                || !Arrays.equals(Arrays.copyOfRange(old.value, INSERT, COUNT), Arrays.copyOfRange(new FizrState().value, INSERT, COUNT)))
+            throw new AssertionError("Prior scenes must keep exact controls and start with dry inserts");
         randomization(patch);
         sceneScore(patch);
+        largeLibrary();
+        FizrState settings = new FizrState();
+        String[] previous = Arrays.copyOf(settings.encode().split(","), DELAY_TONE + 1);
+        previous[DECAY + 1] = "55";
+        previous[VERB_TONE + 1] = "80";
+        previous[FEEDBACK + 1] = "100";
+        FizrState migrated = FizrState.decode(String.join(",", previous));
+        FizrClip oldClip = FizrClip.decode("4000,1;" + DECAY + ",0,55;" + VERB_TONE + ",20,80");
+        if (oldClip.lanes.get(DECAY).get(0) != migrated.value[DECAY] || migrated.value[DECAY] < 800
+                || oldClip.lanes.get(VERB_TONE).get(20) != 20 || migrated.value[FEEDBACK] != 88)
+            throw new AssertionError("test.7 send migration");
+        if (!oldClip.encode().equals(FizrClip.decode(oldClip.encode()).encode()))
+            throw new AssertionError("Send clip migrated twice");
         controlClip();
         undoTake();
         projectRoundTrip(patch);
@@ -87,6 +115,37 @@ public final class PatchCheck {
                 throw new AssertionError("Legacy linear pan migration");
             }
         }
+    }
+
+    private static void largeLibrary() throws IOException {
+        FizrScore score = new FizrScore();
+        for (int i = 0; i < 81; i++) {
+            int slot = score.firstEmpty();
+            if (slot != i) throw new AssertionError("Free slot on the next page");
+            score.ensureSlot(slot);
+            score.scenes[slot] = new FizrState();
+            score.names[slot] = "Scene " + (slot + 1);
+        }
+        FizrState last = score.scenes[80];
+        last.set(DELAY_SEND + 7, 79);
+        last.set(DELAY_MS, 1973);
+        score.clips[80].record(VERB_SEND + 3, 1024, -1, 0, 45);
+        score.assign(0, 80);
+        score.delete(4);
+        FizrProject project = new FizrProject(last, score, 80, 0, 0, 0, false, false, false, false);
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        project.write(bytes);
+        FizrProject restored = FizrProject.read(new ByteArrayInputStream(bytes.toByteArray()));
+        if (restored.scene != 80 || restored.score.sceneAt[0] != 80 || restored.score.firstEmpty() != 4
+                || restored.score.scenes[80].value[DELAY_SEND + 7] != 79 || restored.patch.value[DELAY_MS] != 1973
+                || !restored.score.clips[80].encode().equals(score.clips[80].encode()))
+            throw new AssertionError("Project lost scene, send or clip beyond first page");
+        String oldPatch = String.join(",", Arrays.copyOf(last.encode().split(","), DELAY_SEND + 1));
+        String legacy = "4|400|100|" + oldPatch + "~4000,1~T2xk" + "||||||||0,100";
+        FizrScore old = FizrScore.decode(legacy);
+        if (old.length != 1 || !"Old".equals(old.names[0]) || old.scenes[0].value[DELAY_MS] != 320
+                || old.scenes[0].value[DELAY_SEND + 7] != 0)
+            throw new AssertionError("Eight-slot project migration");
     }
 
     private static void sceneScore(FizrState patch) {

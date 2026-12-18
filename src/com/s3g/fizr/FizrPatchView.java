@@ -64,7 +64,7 @@ final class FizrPatchView extends View {
 
     void viewChanged() {
         finishGesture();
-        setContentDescription(app.mixerOpen ? "Eight node mixer and stereo output" : app.meterSurface ? "Meters: nodes and stereo mix" : app.wires ? "Feedback wires. Drag from source to destination."
+        setContentDescription(app.mixerOpen ? (app.mixSends ? "Eight paired node sends and stereo effect returns" : "Eight node mixer and stereo output") : app.meterSurface ? "Meters: nodes and stereo mix" : app.wires ? "Feedback wires. Drag from source to destination."
                 : "Feedback matrix. Sources are columns, destinations are rows.");
         invalidate();
     }
@@ -159,6 +159,8 @@ final class FizrPatchView extends View {
         if (app.wires) drawWires(canvas);
         else drawGrid(canvas);
         text(canvas, app.editMotion ? "MODULATION" : "GAIN", GRID_X, 531, DIM, 13, true);
+        if (app.wires && app.editMotion)
+            text(canvas, "BRIGHTNESS = ROUTE STRENGTH", DEST_X, 531, DIM, 12, false, Paint.Align.RIGHT);
         if (app.panVisible()) pan.draw(canvas);
         else drawPad(canvas);
         canvas.restoreToCount(save);
@@ -172,26 +174,32 @@ final class FizrPatchView extends View {
             text(canvas, "D" + (i + 1), 29, GRID_Y + (i + .5f) * CELL + 5,
                     app.route / NODES == i ? HIT : DIM, 15, true, Paint.Align.CENTER);
         }
+        float right = GRID_X + NODES * CELL, bottom = GRID_Y + NODES * CELL;
+        rect(canvas, GRID_X, GRID_Y, right, bottom, PLOT);
+        for (int i = 0; i <= NODES; i++) {
+            float x = GRID_X + i * CELL, y = GRID_Y + i * CELL;
+            line(canvas, x, GRID_Y, x, bottom, 0xff303930, .65f);
+            line(canvas, GRID_X, y, right, y, 0xff303930, .65f);
+        }
         for (int id = 0; id < ROUTES; id++) {
             float x = GRID_X + (id % NODES) * CELL, y = GRID_Y + (id / NODES) * CELL;
             int value = visualRouteValue(id, app.displayedValue((app.editMotion ? MOTION : 0) + id), app.editMotion, drawTime);
             float opacity = routeOpacity(id);
             int polarity = app.editMotion ? modulationColor(value) : color(value);
-            rect(canvas, x, y, x + CELL - 2, y + CELL - 2, PLOT);
-            if (id / NODES == id % NODES) rect(canvas, x + 1, y + 1, x + CELL - 3, y + CELL - 3, PANEL);
+            if (id / NODES == id % NODES) rect(canvas, x + 1, y + 1, x + CELL - 1, y + CELL - 1, PANEL);
             if (value != 0) {
-                int ink = Math.round((32 + Math.abs(value) * 106 / 100f) * opacity);
-                rect(canvas, x + 1, y + 1, x + CELL - 3, y + CELL - 3, alpha(polarity, ink));
+                int ink = Math.round((12 + Math.abs(value) * .47f) * opacity);
+                rect(canvas, x + 1, y + 1, x + CELL - 1, y + CELL - 1, alpha(polarity, ink));
                 text(canvas, value > 0 ? "+" + value : Integer.toString(value), x + CELL * .5f, y + 31,
-                        alpha(TEXT, Math.round(opacity * 255)), 17, true, Paint.Align.CENTER);
+                        alpha(polarity, Math.round(opacity * 255)), 16, false, Paint.Align.CENTER);
                 float actual = app.telemetry[id];
                 float length = Math.min(1, Math.abs(actual)) * (CELL - 14);
-                if (app.running) rect(canvas, x + 6, y + 43, x + 6 + length, y + 46,
+                if (app.running) rect(canvas, x + 6, y + 43, x + 6 + length, y + 44.5f,
                         alpha(actual < 0 ? NEG : POS, Math.round(opacity * 255)));
             } else {
                 line(canvas, x + 26, y + 29, x + 31, y + 29, LINE, 1);
             }
-            if (app.route == id) stroke(canvas, x, y, x + CELL - 2, y + CELL - 2, app.matrixFocus ? HIT : DIM, 2);
+            if (app.route == id) stroke(canvas, x + 1, y + 1, x + CELL - 1, y + CELL - 1, app.matrixFocus ? HIT : DIM, 1.25f);
         }
     }
 
@@ -206,27 +214,31 @@ final class FizrPatchView extends View {
             makeCable(portY(app.route % NODES), portY(app.route / NODES), DEST_X);
             paint.setStyle(Paint.Style.STROKE);
             paint.setColor(0x60465347);
-            paint.setStrokeWidth(1.2f);
+            paint.setStrokeWidth(.85f);
             canvas.drawPath(cable, paint);
         }
         if (cableSource >= 0 && pointer >= 0 && dragging) {
             makeCable(portY(cableSource), lastY, Math.max(SOURCE_X, lastX));
             paint.setStyle(Paint.Style.STROKE);
             paint.setColor(HIT);
-            paint.setStrokeWidth(3);
+            paint.setStrokeWidth(1.5f);
             canvas.drawPath(cable, paint);
         }
         for (int i = 0; i < NODES; i++) {
             float y = portY(i);
             boolean source = i == app.route % NODES || i == cableSource;
             boolean destination = i == app.route / NODES;
-            rect(canvas, SOURCE_X - 9, y - 9, SOURCE_X + 9, y + 9, source ? HIT : PANEL);
-            rect(canvas, DEST_X - 9, y - 9, DEST_X + 9, y + 9, destination ? HIT : PANEL);
-            stroke(canvas, SOURCE_X - 9, y - 9, SOURCE_X + 9, y + 9, source ? HIT : DIM, 1.1f);
-            stroke(canvas, DEST_X - 9, y - 9, DEST_X + 9, y + 9, destination ? HIT : DIM, 1.1f);
+            drawPort(canvas, SOURCE_X, y, source);
+            drawPort(canvas, DEST_X, y, destination);
             text(canvas, Integer.toString(i + 1), SOURCE_X - 28, y + 5, source ? HIT : TEXT, 16, true);
             text(canvas, Integer.toString(i + 1), DEST_X + 18, y + 5, destination ? HIT : TEXT, 16, true);
         }
+    }
+
+    private void drawPort(Canvas canvas, float x, float y, boolean selected) {
+        rect(canvas, x - 6, y - 6, x + 6, y + 6, BACK);
+        stroke(canvas, x - 6, y - 6, x + 6, y + 6, selected ? HIT : DIM, selected ? 1.2f : .8f);
+        if (selected) rect(canvas, x - 2, y - 2, x + 2, y + 2, HIT);
     }
 
     private static float portY(int i) { return PORT_Y + PORT_GAP * i; }
@@ -240,7 +252,7 @@ final class FizrPatchView extends View {
 
     private void drawWire(Canvas canvas, int route, boolean selected) {
         float from = portY(route % NODES), to = portY(route / NODES);
-        float level = app.running ? makeScopeCable(route, from, to) : -1;
+        float level = app.running && !app.editMotion ? makeScopeCable(route, from, to) : -1;
         boolean hasSignal = level >= 0;
         if (!hasSignal) makeCable(from, to, DEST_X);
 
@@ -248,18 +260,21 @@ final class FizrPatchView extends View {
         float width;
         if (app.editMotion) {
             int amount = visualRouteValue(route, app.displayedValue(MOTION + route), true, drawTime);
-            float strength = Math.abs(amount) * .01f;
+            float base = Math.abs(visualRouteValue(route, app.displayedValue(route), false, drawTime)) * .01f;
+            float live = app.running ? Math.min(1f, Math.abs(app.telemetry[route])) : base;
+            // A quiet connection remains visible when the field closes it.
+            float strength = Math.max(.15f * base, live);
             polarity = modulationColor(amount);
-            opacity = selected ? 255 : 105 + (int) (130 * strength);
-            width = (selected ? 2.15f : 1.15f) + 1.65f * strength;
+            opacity = Math.round((selected ? 46 : 24) + 209 * strength);
+            width = (selected ? 1.45f : .85f) + .55f * strength;
         } else if (hasSignal) {
             polarity = app.telemetry[route] < 0 ? NEG : POS;
             opacity = selected ? 255 : 145 + (int) (102 * level);
-            width = (selected ? 2.25f : 1.15f) + 1.5f * level;
+            width = (selected ? 1.45f : .85f) + .55f * level;
         } else {
             polarity = color(visualRouteValue(route, app.displayedValue(route), false, drawTime));
-            opacity = selected ? 240 : 100;
-            width = selected ? 2.2f : 1.2f;
+            opacity = selected ? 245 : 145;
+            width = selected ? 1.45f : .85f;
         }
         wirePaint.setColor(alpha(polarity, Math.round(opacity * routeOpacity(route))));
         wirePaint.setStrokeWidth(width);
@@ -302,7 +317,7 @@ final class FizrPatchView extends View {
         int gain = app.padEditsRoute ? routeGain : app.brushGain;
         int weight = app.padEditsRoute ? routeWeight : app.brushWeight;
         text(canvas, "S" + (route % NODES + 1) + " → D" + (route / NODES + 1),
-                DETAIL_X, 45, TEXT, 23, true);
+                DETAIL_X, 45, TEXT, 21, false);
         modeButton(canvas, brushTab, MODE_X, !app.padEditsRoute);
         modeButton(canvas, routeTab, MODE_X + MODE_WIDTH, app.padEditsRoute);
         line(canvas, DETAIL_X, 60, DETAIL_RIGHT, 60, LINE, 1);
@@ -317,10 +332,13 @@ final class FizrPatchView extends View {
         stroke(canvas, PAD_X, PAD_Y, PAD_X + PAD_SIZE, PAD_Y + PAD_SIZE, editingPad ? HIT : LINE, 1);
         line(canvas, PAD_X, PAD_CENTER_Y, PAD_X + PAD_SIZE, PAD_CENTER_Y, LINE, 1);
         line(canvas, PAD_CENTER_X, PAD_Y, PAD_CENTER_X, PAD_Y + PAD_SIZE, LINE, 1);
-        line(canvas, PAD_CENTER_X, y, x, y, color(gain), 1.5f);
-        line(canvas, x, PAD_CENTER_Y, x, y, modulationColor(weight), 1.5f);
-        canvas.drawCircle(x, y, 6.5f, filled(HIT));
-        canvas.drawCircle(x, y, 2.5f, filled(PLOT));
+        line(canvas, PAD_CENTER_X, y, x, y, color(gain), 1f);
+        line(canvas, x, PAD_CENTER_Y, x, y, modulationColor(weight), 1f);
+        canvas.drawCircle(x, y, 5, filled(PLOT));
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setColor(HIT);
+        paint.setStrokeWidth(1.3f);
+        canvas.drawCircle(x, y, 5, paint);
         text(canvas, "+", PAD_X - 14, PAD_Y + 12, DIM, 14, true, Paint.Align.CENTER);
         text(canvas, "−", PAD_X - 14, PAD_Y + PAD_SIZE, DIM, 14, true, Paint.Align.CENTER);
         text(canvas, "−", PAD_X + 6, PAD_Y + PAD_SIZE + 20, DIM, 14, true, Paint.Align.CENTER);
@@ -349,7 +367,7 @@ final class FizrPatchView extends View {
 
     private void number(Canvas canvas, String label, String value, float x, int color) {
         text(canvas, label, x, 81, DIM, 12, false);
-        text(canvas, value, x, 108, color, 20, true);
+        text(canvas, value, x, 108, color, 20, false);
     }
 
     private static int alpha(int color, int opacity) { return color & 0xffffff | Math.min(255, opacity) << 24; }
@@ -428,7 +446,7 @@ final class FizrPatchView extends View {
     }
 
     @Override public boolean onTouchEvent(MotionEvent event) {
-        if (app.mixerOpen || app.meterSurface) return upperMix.touch(event, (event.getX()-left)/scale, (event.getY()-top)/scale, scale, top);
+        if (app.mixerOpen || app.meterSurface) return upperMix.touch(event, left, top, scale);
         int action = event.getActionMasked();
         if (action == MotionEvent.ACTION_DOWN) {
             float x = (event.getX() - left) / scale, y = (event.getY() - top) / scale;

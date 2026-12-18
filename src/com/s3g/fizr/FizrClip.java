@@ -86,7 +86,7 @@ final class FizrClip {
     }
 
     String encode() {
-        StringBuilder data = new StringBuilder().append(length).append(',').append(enabled ? 1 : 0);
+        StringBuilder data = new StringBuilder().append(length).append(',').append(enabled ? 1 : 0).append(",2");
         for (Map.Entry<Integer, TreeMap<Integer, Integer>> lane : lanes.entrySet()) {
             for (Map.Entry<Integer, Integer> point : lane.getValue().entrySet()) {
                 data.append(';').append(lane.getKey()).append(',').append(point.getKey()).append(',').append(point.getValue());
@@ -100,7 +100,8 @@ final class FizrClip {
         String[] records = data.split(";", -1);
         if (records.length > POINTS + 1) return clip;
         String[] settings = records[0].split(",", -1);
-        if (settings.length != 2) return clip;
+        boolean legacy = settings.length == 2;
+        if (!legacy && (settings.length != 3 || !settings[2].equals("2"))) return clip;
         try {
             clip.length = Math.max(MIN_LENGTH, Math.min(MAX_LENGTH, Integer.parseInt(settings[0])));
             clip.enabled = !settings[1].equals("0");
@@ -109,7 +110,9 @@ final class FizrClip {
                 if (point.length != 3) continue;
                 int param = Integer.parseInt(point[0]), tick = Integer.parseInt(point[1]);
                 if (param < 0 || param >= FizrState.COUNT || param == FizrState.OUT || tick < 0 || tick >= TICKS) continue;
-                int value = Math.max(FizrState.minimum(param), Math.min(FizrState.maximum(param), Integer.parseInt(point[2])));
+                int raw = Integer.parseInt(point[2]);
+                if (legacy) raw = FizrState.migrateSend(param, raw);
+                int value = Math.max(FizrState.minimum(param), Math.min(FizrState.maximum(param), raw));
                 clip.lanes.computeIfAbsent(param, ignored -> new TreeMap<>()).put(tick, value);
             }
             return clip;

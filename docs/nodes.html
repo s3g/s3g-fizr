@@ -35,7 +35,7 @@
           </a>
           <figcaption>The NODES page edits the selected destination node.</figcaption>
         </figure>
-        <p>Choose a node on the lower <strong>NODES</strong> page or tap a route arriving at it. Each node has four controls.</p>
+        <p>Choose a node on the lower <strong>NODES</strong> page or tap a route arriving at it. Choose <strong>ENGINE</strong> to edit the four voice controls or <strong>INSERT</strong> to process its output.</p>
         <div class="table-scroll">
         <table class="parameter-table">
           <thead><tr><th scope="col">Control</th><th scope="col">What it changes</th></tr></thead>
@@ -64,6 +64,27 @@
         <p>A ring modulator that multiplies the signal by an internal oscillator and creates sidebands around it. Tune changes the oscillator rate. Slow rates make the feedback pulse, and faster rates produce inharmonic edges.</p>
         <p>Route a sustained Circuit into Ring. Compare the sound as you raise Ring’s Level, then take Level down and route Ring back into the Circuit to hear the modulation inside the loop.</p>
 
+        <h2 id="inserts">Node inserts</h2>
+        <p>Open <strong>NODES → INSERT</strong>, select a node, and choose its processor. The processed sound goes to every outgoing wire, including a wire back to the same node. It also feeds the node’s mixer strip and its delay and reverb sends. Select another node to edit its insert while keeping the same upper view.</p>
+        <figure class="screen">
+          <a class="figure-link" href="images/node-insert.webp">
+            <img src="images/node-insert.webp" width="1240" height="1080" alt="Node 3 with THROAT selected and its Mix, Vowel, Shift and Trim controls visible." loading="lazy" decoding="async">
+          </a>
+          <figcaption>On node 3, VOWEL and SHIFT shape both the output and every wire leaving the node.</figcaption>
+        </figure>
+        <div class="table-scroll"><table class="parameter-table">
+          <thead><tr><th scope="col">Processor</th><th scope="col">Controls</th><th scope="col">Playing it</th></tr></thead>
+          <tbody>
+            <tr><td>WOOL</td><td>DRIVE · TONE · MIX</td><td>Two saturation stages round a loud strike and bring out harmonics. TONE balances the body and edge. MIX blends in the result.</td></tr>
+            <tr><td>RELAY</td><td>THRESH · RESPONSE · CHATTER</td><td>A gate follows the node’s recent level. Raise THRESH to admit stronger peaks, raise RESPONSE to open and close faster, and add CHATTER for contact-like flutter.</td></tr>
+            <tr><td>PHASE</td><td>DEPTH · RATE · CENTER</td><td>A four-stage phaser sweeps through the node. Change RATE for the sweep speed and CENTER for its frequency range.</td></tr>
+            <tr><td>THROAT</td><td>MIX · VOWEL · SHIFT</td><td>Two formant bands shape the sound. VOWEL changes their spacing and SHIFT moves both bands up or down.</td></tr>
+          </tbody>
+        </table></div>
+        <p><strong>TRIM</strong> adjusts the processed node from −24 to +6 dB, including what it sends back through the wires. Use the engine’s <strong>LEVEL</strong> to adjust only what reaches the mix and sends. <strong>BYPASS</strong> lets you compare with the dry engine. Choose <strong>OFF</strong> for a dry node. Each processor remembers its own knob settings when you switch types.</p>
+        <p>Scenes store all eight inserts. Record a <a href="scenes.html">Control Clip</a> while moving an insert control to replay the gesture on that node. Each processor has separate automation for its three sound controls. TRIM and BYPASS apply to the node’s slot.</p>
+        <p>Try RELAY on node 2 and THROAT on node 5. Draw a wire from 2 to 5 and strike node 2. Lower node 2’s mixer LEVEL to hear the gated pulses entirely through THROAT. Draw a return wire from 5 to 2 and sweep THRESH to change how the loop opens and closes.</p>
+
         <h2 id="excitation">Strike and Fracture</h2>
         <p><strong>STRIKE</strong> or <kbd>L1</kbd> sends a short burst into the selected node. <strong>FRACTURE</strong> or <kbd>R1</kbd> gives it a stronger hit and triggers a material crack on Fissure. Use a strike to start a quiet loop or to accent one that is already moving.</p>
         <nav class="chapter-nav" aria-label="Adjacent chapters">
@@ -79,6 +100,7 @@
           <li><a href="#fissure">Fissure</a></li>
           <li><a href="#shift">Shift</a></li>
           <li><a href="#ring">Ring</a></li>
+          <li><a href="#inserts">Node inserts</a></li>
           <li><a href="#excitation">Strike and Fracture</a></li>
         </ul>
       </nav>

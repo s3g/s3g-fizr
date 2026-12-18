@@ -19,7 +19,7 @@ printf '%s\n' "$report"
 grep -q '^PASS:' <<< "$report"
 if [[ -n ${1:-} ]]; then
     mkdir -p -- "$1"
-    for panel in scenes setup patch grid wires node sequence clips projects mixer mix-clip-upper mix-clip-lower pan analysis node-meters fx output; do
+    for panel in scenes setup patch grid wires wires-mod node node-insert sequence clips projects mixer mix-clip-upper mix-clip-lower pan analysis node-meters sends upper-sends delay reverb fx output; do
         "${adb[@]}" exec-out run-as "$package" cat "files/$panel.png" > "$1/$panel.png"
     done
 fi

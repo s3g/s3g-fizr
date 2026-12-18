@@ -21,7 +21,13 @@ provides `NOTICE.toolchain` include that file in the APK at
 The structural failure model and matrix flow functions in `native/s3g` come
 from [s3g-dsp](https://github.com/s3g/s3g-dsp). The frequency shifter in
 `native/fizr_engine.h` adapts the phase splitter from s3g Feedback Shift in the
-same project.
+same project. The four node inserts in `native/fizr_node_insert.h` adapt the
+Wool, Relay, Phase and Throat processors from its No Input Mixer.
+
+The stereo delay in `native/fizr_send_fx.h` ports the delay return from
+[s3g ROUT](https://github.com/s3g/s3g-rout). The Room and Plate networks in
+`native/fizr_rout_reverb.h` port ROUT’s adaptation of s3g Thru’s reverb.
+The [BSD 3-Clause notice](assets/licenses/Thru-Reverb-LICENSE.txt) ships in the APK.
 
 The audio and video capture code, controller overlay, browser file transfer,
 and USB forwarding script adapt [s3g TRKR](https://github.com/s3g/s3g-trkr).

@@ -42,11 +42,13 @@ final class FizrController {
         if (!app.matrixFocus) return false;
         if (app.meterSurface || app.mixerOpen) {
             if (down && (code == KEYCODE_DPAD_LEFT || code == KEYCODE_DPAD_RIGHT)) {
-                if (app.mixerOpen) app.selectNode(Math.max(0, Math.min(NODES - 1, app.node + (code == KEYCODE_DPAD_RIGHT ? 1 : -1))));
+                if (app.mixerOpen && app.mixSends)
+                    app.selectSend(app.sendFocus + (code == KEYCODE_DPAD_RIGHT ? 1 : -1));
+                else if (app.mixerOpen) app.selectNode(Math.max(0, Math.min(NODES - 1, app.node + (code == KEYCODE_DPAD_RIGHT ? 1 : -1))));
                 else app.setMeterMix(code == KEYCODE_DPAD_RIGHT);
             } else if (app.mixerOpen && first && code == KEYCODE_BUTTON_B) app.setMixerOpen(false);
             else if (app.mixerOpen && down && (code == KEYCODE_DPAD_UP || code == KEYCODE_DPAD_DOWN)) {
-                int param = node(app.node, LEVEL);
+                int param = app.mixSends ? FizrUpperMix.sendParameter(app.sendFocus) : node(app.node, LEVEL);
                 app.edit(param, app.touchValue(param) + (code == KEYCODE_DPAD_UP ? 1 : -1), true);
             }
             return code == KEYCODE_BUTTON_A || code == KEYCODE_BUTTON_B || code == KEYCODE_BUTTON_X || code == KEYCODE_BUTTON_Y

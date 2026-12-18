@@ -1,5 +1,6 @@
 package com.s3g.fizr;
 
+import android.graphics.drawable.InsetDrawable;
 import android.text.TextUtils;
 import android.view.FocusFinder;
 import android.view.Gravity;
@@ -97,7 +98,13 @@ final class FizrSequenceEditor extends LinearLayout {
         Button b = addKey(row, glyph, action, 1, 48);
         b.setContentDescription(title);
         transportButton(b, color);
+        insetFace(b, 4);
         return b;
+    }
+
+    private void insetFace(Button button, int verticalDp) {
+        int inset = dp(app, verticalDp);
+        button.setBackground(new InsetDrawable(button.getBackground(), 0, inset, 0, inset));
     }
 
     private final class StepRow {
@@ -115,8 +122,14 @@ final class FizrSequenceEditor extends LinearLayout {
             name.setEllipsize(TextUtils.TruncateAt.END);
             fade = addKey(row, "", () -> { app.chooseStep(i); editValue(i); }, 2, ACTION_HEIGHT);
             fade.setContentDescription("Step fade " + (i + 1));
+            option(fade, false);
+            insetFace(fade, 4);
+            action(name, PLOT, TEXT);
+            name.setTypeface(mono(app, false));
             up = addKey(row, "↑", () -> app.moveStep(i, -1), 1, ACTION_HEIGHT);
             down = addKey(row, "↓", () -> app.moveStep(i, 1), 1, ACTION_HEIGHT);
+            action(up, BACK, TEXT);
+            action(down, BACK, TEXT);
             up.setContentDescription("Move step " + (i + 1) + " up");
             down.setContentDescription("Move step " + (i + 1) + " down");
         }
@@ -135,17 +148,12 @@ final class FizrSequenceEditor extends LinearLayout {
     private void chooseScene(int step) {
         if (step < 0 || step > app.score.length || step >= FizrScore.STEPS) return;
         FizrDialog dialog = new FizrDialog(app, step == app.score.length ? "ADD SCENE" : "ASSIGN SCENE");
-        for (int i = 0; i < FizrScore.SCENES; i++) {
-            if (app.score.scenes[i] == null) continue;
-            final int slot = i;
-            Button b = FizrStyle.key(app, (i + 1) + "   " + app.score.title(i), () -> {
-                dialog.dismiss();
-                app.assignStep(step, slot);
-                steps[step].number.requestFocusFromTouch();
-            });
-            listRow(b, step < app.score.length && app.score.sceneAt[step] == i);
-            dialog.body.addView(b);
-        }
+        int assigned = step < app.score.length ? app.score.sceneAt[step] : -1;
+        FizrScenes.list(app, dialog, assigned >= 0 ? assigned / FizrScore.PAGE_SIZE : app.scenePage, assigned, slot -> {
+            dialog.dismiss();
+            app.assignStep(step, slot);
+            steps[step].number.requestFocusFromTouch();
+        });
         dialog.actionButton("CANCEL", false, dialog::dismiss);
         openDialog(dialog);
     }

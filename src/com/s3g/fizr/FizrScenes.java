@@ -3,6 +3,7 @@ package com.s3g.fizr;
 import android.text.InputFilter;
 import android.widget.Button;
 import android.widget.EditText;
+import java.util.function.IntConsumer;
 import static com.s3g.fizr.FizrStyle.*;
 
 final class FizrScenes {
@@ -37,19 +38,10 @@ final class FizrScenes {
 
     static void library(FizrActivity app) {
         FizrDialog dialog = new FizrDialog(app, "SCENE LIBRARY");
-        for (int i = 0; i < FizrScore.SCENES; i++) {
-            if (app.score.scenes[i] == null)
-                continue;
-            final int slot = i;
-            Button scene = key(app, (slot + 1) + "   " + app.score.title(slot), () -> {
-                dialog.dismiss();
-                manage(app, slot);
-            });
-            listRow(scene, app.sceneSlot == slot);
-            dialog.body.addView(scene);
-        }
-        if (app.score.firstSaved() < 0)
-            dialog.body.addView(label(app, "Save a scene to add it here.", DIM, 14));
+        list(app, dialog, app.scenePage, app.sceneSlot, slot -> {
+            dialog.dismiss();
+            manage(app, slot);
+        });
         dialog.actionButton("BACK", false, dialog::dismiss);
         int empty = app.score.firstEmpty();
         if (empty >= 0 && app.score.scenes[app.sceneSlot] != null) {
@@ -61,7 +53,38 @@ final class FizrScenes {
         dialog.show();
     }
 
-    private static void manage(FizrActivity app, int slot) {
+    static void list(FizrActivity app, FizrDialog dialog, int page, int selected, IntConsumer choose) {
+        dialog.body.removeAllViews();
+        int pages = app.score.scenes.length / FizrScore.PAGE_SIZE;
+        if (pages > 1) {
+            android.widget.LinearLayout row = new android.widget.LinearLayout(app);
+            Button previous = key(app, "‹", () -> list(app, dialog, page - 1, selected, choose));
+            Button next = key(app, "›", () -> list(app, dialog, page + 1, selected, choose));
+            previous.setContentDescription("Previous page of scenes");
+            next.setContentDescription("Next page of scenes");
+            previous.setEnabled(page > 0);
+            next.setEnabled(page + 1 < pages);
+            row.addView(previous);
+            android.widget.TextView counter = label(app, (page + 1) + "/" + pages, DIM, 14);
+            counter.setGravity(android.view.Gravity.CENTER);
+            row.addView(counter, new android.widget.LinearLayout.LayoutParams(0, -1, 1));
+            row.addView(next);
+            dialog.body.addView(row);
+        }
+        int start = page * FizrScore.PAGE_SIZE;
+        boolean empty = true;
+        for (int i = start; i < start + FizrScore.PAGE_SIZE; i++) {
+            if (app.score.scenes[i] == null) continue;
+            final int slot = i;
+            Button scene = key(app, (slot + 1) + "   " + app.score.title(slot), () -> choose.accept(slot));
+            listRow(scene, slot == selected);
+            dialog.body.addView(scene);
+            empty = false;
+        }
+        if (empty) dialog.body.addView(label(app, "No saved scenes on this page.", DIM, 14));
+    }
+
+    static void manage(FizrActivity app, int slot) {
         FizrDialog dialog = new FizrDialog(app, app.score.title(slot));
         dialog.body.addView(key(app, "RECALL", () -> {
             dialog.dismiss();

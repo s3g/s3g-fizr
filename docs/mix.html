@@ -33,7 +33,7 @@
         <p>Set <strong>OUTPUT</strong> low when trying a new patch. Use <strong>REGEN</strong> to change how readily a loop sustains, and use <strong>OUTPUT</strong> to change how loudly you hear it. <strong>PANIC</strong> stops playback and clears the feedback memory.</p>
 
         <h2 id="mixer">Eight-node mixer</h2>
-        <p>Choose <strong>MIX</strong> in the top navigation row to open the eight strips on the upper screen. Drag any node fader or the main fader. Double-tap a fader to recall its default. Tap <strong>M</strong> to mute a node’s contribution to the stereo output. Tap <strong>S</strong> to hear just the soloed nodes. You can solo several at once, and a muted node continues feeding its matrix connections.</p>
+        <p>Choose <strong>MIX</strong> in the top navigation row to open the eight strips on the upper screen. Put a finger on each fader you want to move. You can ride several node levels and MAIN together. Each finger keeps its original fader until you lift, even if you cross into another strip. Double-tap a fader to recall its default. Tap <strong>M</strong> to mute a node’s contribution to the stereo output. Tap <strong>S</strong> to hear just the soloed nodes. You can solo several at once, and a muted node continues feeding its matrix connections.</p>
         <figure class="screen">
           <a class="figure-link" href="images/mixer.webp">
             <img src="images/mixer.webp" width="1920" height="1080" alt="Eight node faders, pan indicators, mute and solo buttons, and a main output strip." loading="lazy" decoding="async">
@@ -51,6 +51,25 @@
         </figure>
         <p>Open <strong>MIX → PAN</strong> and select <strong>RING</strong>. Drag between nodes to turn the entire ring, or use the lower <strong>ROTATION</strong> slider. To exchange two nodes, drag one onto the other or tap them in order. The node positions stay 45° apart.</p>
         <p><strong>LINEAR</strong> recalls the fixed left-to-right spread. <strong>RESET RING</strong> resets rotation and returns the nodes to their original order. Projects and scenes store the pan mode, rotation, and node order.</p>
+
+        <h2 id="sends">Delay and reverb sends</h2>
+        <p>Open <strong>MIX → SENDS</strong>, or tap <strong>SENDS</strong> on the upper mixer. Each node has two faders. <strong>DLY</strong> feeds the stereo delay and <strong>REV</strong> feeds the reverb. Move several faders together, including both sends on one node. The rightmost pair controls the delay and reverb returns for the whole scene.</p>
+        <figure class="screen">
+          <a class="figure-link" href="images/upper-sends.webp"><img src="images/upper-sends.webp" width="1920" height="1080" alt="Eight paired delay and reverb send strips, followed by the two effect returns." loading="lazy" decoding="async"></a>
+          <figcaption>Ride the sends on the upper screen during Control Clip recording. In upper-screen focus, use D-pad left and right to choose a fader and up and down to change its value.</figcaption>
+        </figure>
+        <p>Sends follow each node’s level, mute, solo and stereo pan. The <a href="images/sends.webp">lower Sends page</a> gives you both sends for the selected node. A double-tap on a fader restores its default.</p>
+        <p>Under <strong>FX → DELAY</strong>, <strong>TIME</strong> sets echo spacing from 1 to 2,000 ms. <strong>FEEDBACK</strong> controls repeats, up to 88%. <strong>TONE</strong> sets their brightness. <strong>CROSSFEED</strong> sets how much of each repeat feeds the opposite channel. Try a panned node and 100% crossfeed to hear the repeats alternate sides.</p>
+        <figure class="screen">
+          <a class="figure-link" href="images/delay.webp"><img src="images/delay.webp" width="1240" height="1080" alt="Delay page showing time, feedback, return, tone and crossfeed." loading="lazy" decoding="async"></a>
+          <figcaption>The delay time is independent of the scene sequence rate.</figcaption>
+        </figure>
+        <p>Under <strong>FX → REVERB</strong>, choose <strong>PLATE</strong> for a diffuse, modulated tail or <strong>ROOM</strong> for a sense of enclosed space. <strong>DECAY</strong> runs from 120 to 8,000 ms. <strong>PRE-DELAY</strong> leaves up to 100 ms before the reverb begins. <strong>TONE</strong> sets the brightness and <strong>WIDTH</strong> opens the return from mono to stereo.</p>
+        <figure class="screen">
+          <a class="figure-link" href="images/reverb.webp"><img src="images/reverb.webp" width="1240" height="1080" alt="Plate reverb selected, with decay, pre-delay, return, tone and width." loading="lazy" decoding="async"></a>
+          <figcaption>For a clear attack followed by a long wash, increase pre-delay and decay together.</figcaption>
+        </figure>
+        <p>Both returns join the dry sound before the stereo filter and main limiter. Press <strong>PAUSE</strong> during live or sequence playback to let echoes and reverberation decay. Press <strong>PANIC</strong> to clear them immediately. Save the scene to recall these settings, or record movement into its Control Clip.</p>
 
         <h2 id="filter">Stereo filter and output</h2>
         <p><strong>FX → FILTER</strong> processes the stereo sum after node levels and panning, before the main level and limiter. Choose <strong>LOW PASS</strong> to soften the highs or <strong>HIGH PASS</strong> to remove lows. <strong>CUTOFF</strong> sweeps from 35 Hz to about 18 kHz, and <strong>MIX</strong> blends filtered and dry sound. <strong>OFF</strong> bypasses the filter. Scenes store these controls and a Control Clip can move them.</p>
@@ -95,6 +114,7 @@
           <li><a href="#signal-flow">Signal flow</a></li>
           <li><a href="#mixer">Eight-node mixer</a></li>
           <li><a href="#stereo-ring">Stereo ring</a></li>
+          <li><a href="#sends">Delay and reverb sends</a></li>
           <li><a href="#filter">Stereo filter and output</a></li>
           <li><a href="#analysis">Meters and spectrogram</a></li>
         </ul>

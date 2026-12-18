@@ -37,9 +37,10 @@ public final class FizrActivity extends Activity implements DisplayManager.Displ
     FizrState patch;
     FizrScore score;
     int scoreRevision;
-    boolean sequencePaused, mixPanPage, controlClipPage;
+    boolean sequencePaused, mixPanPage, mixSends, controlClipPage;
     int clipEditPage;
-    int sceneSlot, editStep, playingStep = -1, playingSlot = -1;
+    int sendFocus;
+    int scenePage, sceneSlot, editStep, playingStep = -1, playingSlot = -1;
     int recordClipSlot = -1;
     boolean wires, editMotion, padEditsRoute, running, statusError;
     int brushGain, brushWeight, route, node, page, routeFadeMs;
@@ -87,8 +88,9 @@ public final class FizrActivity extends Activity implements DisplayManager.Displ
         patch = FizrState.decode(prefs.getString("data", null));
         score = FizrScore.decode(prefs.getString("score", null));
         activeScene = prefs.getInt("activeScene", -1);
-        if (activeScene < 0 || activeScene >= FizrScore.SCENES || score.scenes[activeScene] == null) activeScene = -1;
+        if (activeScene < 0 || activeScene >= score.scenes.length || score.scenes[activeScene] == null) activeScene = -1;
         sceneSlot = activeScene >= 0 ? activeScene : Math.max(0, score.firstSaved());
+        scenePage = sceneSlot / FizrScore.PAGE_SIZE;
         beforeRandom = prefs.getString("beforeRandom", null);
         routeFadeMs = Math.max(0, Math.min(MAX_ROUTE_FADE_MS, prefs.getInt("routeFadeMs", DEFAULT_ROUTE_FADE_MS)));
         brushGain = Math.max(-100, Math.min(100, prefs.getInt("brush", DEFAULT_BRUSH_GAIN)));
@@ -104,9 +106,9 @@ public final class FizrActivity extends Activity implements DisplayManager.Displ
         audio = new FizrAudio();
         files = new FizrFiles(this);
         recording = new FizrRecording(this, audio, files, ui);
-        for (int i = 0; i < FizrScore.SCENES; i++) audio.clip(i, score.clips[i]);
+        audio.replaceClips(score);
         audio.patch(patch, activeScene);
-        audio.captureWires(wires && !meterSurface && !mixerOpen);
+        audio.captureWires(showWireScope());
         displays = getSystemService(DisplayManager.class);
         audioManager = getSystemService(AudioManager.class);
         focus = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
@@ -245,13 +247,14 @@ public final class FizrActivity extends Activity implements DisplayManager.Displ
                 showError(result);
             } else audio.run(true);
         }
+        if (!running && focusHeld && (audio.pauseComplete() || audio.error() != 0)) releaseFocus();
         audio.meter(telemetry);
         updateControlPreview();
-        if (wires && !meterSurface && !mixerOpen && arrangement == null && running) audio.readWires(wireSignals);
+        if (running && showWireScope()) audio.readWires(wireSignals);
         if (recordClipSlot >= 0 || recording.active() || controlClipPage) panel().status();
         long now = android.os.SystemClock.uptimeMillis();
         boolean analysis = meterSurface && meterMix && !mixerOpen && arrangement == null;
-        setAnalysisCapture(analysis && running);
+        setAnalysisCapture(analysis && outputActive());
         if (analysis) graph.updateAnalysis(audio, analysisCapture, now);
         if (!fileNotice.isEmpty() && now >= noticeUntil) {
             fileNotice = "";
@@ -378,6 +381,7 @@ public final class FizrActivity extends Activity implements DisplayManager.Displ
         patch = project.patch;
         activeScene = project.scene;
         sceneSlot = activeScene >= 0 ? activeScene : Math.max(0, score.firstSaved());
+        scenePage = sceneSlot / FizrScore.PAGE_SIZE;
         editStep = 0;
         beforeRandom = null;
         hasClipPreview = false;
@@ -389,8 +393,8 @@ public final class FizrActivity extends Activity implements DisplayManager.Displ
         editMotion = project.mod;
         padEditsRoute = project.padEditsRoute || project.trim;
         Arrays.fill(wireSignals, 0);
-        audio.captureWires(wires && !meterSurface && !mixerOpen);
-        for (int i = 0; i < FizrScore.SCENES; i++) audio.clip(i, score.clips[i]);
+        audio.captureWires(showWireScope());
+        audio.replaceClips(score);
         audio.patch(patch, activeScene);
         savePatch();
         saveInterface();
@@ -429,7 +433,7 @@ public final class FizrActivity extends Activity implements DisplayManager.Displ
         meterSurface = target == 2;
         if (!meterSurface) wires = target == 1;
         Arrays.fill(wireSignals, 0);
-        audio.captureWires(wires && !meterSurface);
+        audio.captureWires(showWireScope());
         graph.viewChanged();
         panel().refresh();
         saveInterface();
@@ -447,7 +451,7 @@ public final class FizrActivity extends Activity implements DisplayManager.Displ
         graph.finishGesture();
         controller.reset();
         mixerOpen = open;
-        audio.captureWires(wires && !meterSurface && !mixerOpen);
+        audio.captureWires(showWireScope());
         graph.viewChanged();
         if (panel() != null) panel().refresh();
     }
@@ -459,10 +463,13 @@ public final class FizrActivity extends Activity implements DisplayManager.Displ
         graph.invalidate();
     }
 
+    boolean outputActive() { return running || (focusHeld && !audio.pauseComplete()); }
+
     int audioRate() { return audio.rate(); }
     int audioXruns() { return audio.xruns(); }
 
     void openPan() { panel().openPan(); }
+    void openStrips(boolean sends) { panel().openStrips(sends); }
 
     boolean sequenceEditorOpen() { return arrangement != null; }
 
@@ -484,7 +491,7 @@ public final class FizrActivity extends Activity implements DisplayManager.Displ
         upper.removeView(arrangement);
         arrangement = null;
         graph.setVisibility(View.VISIBLE);
-        audio.captureWires(wires && !meterSurface && !mixerOpen);
+        audio.captureWires(showWireScope());
         if (deck == null) fallback.setVisibility(arrangement == null ? View.VISIBLE : View.GONE);
         panel().refresh();
     }
@@ -528,16 +535,31 @@ public final class FizrActivity extends Activity implements DisplayManager.Displ
         graph.invalidate();
     }
 
+    void selectSend(int fader) {
+        if (fader < 0 || fader >= 2 * (FizrState.NODES + 1)) return;
+        sendFocus = fader;
+        if (fader / 2 < FizrState.NODES) selectNode(fader / 2);
+        graph.invalidate();
+    }
+
     void selectNode(int next) {
+        if (mixSends) sendFocus = next * 2 + (sendFocus & 1);
         node = next;
         selectRoute(FizrState.route(next, route % FizrState.NODES));
         saveInterface();
     }
 
+    boolean showWireScope() {
+        return wires && !editMotion && !meterSurface && !mixerOpen && arrangement == null;
+    }
+
     void setEditMotion(boolean motion) {
+        if (motion == editMotion) return;
         graph.finishGesture();
         controller.finishAdjustment();
         editMotion = motion;
+        Arrays.fill(wireSignals, 0);
+        audio.captureWires(showWireScope());
         panel().refresh();
         graph.invalidate();
         saveInterface();
@@ -621,6 +643,7 @@ public final class FizrActivity extends Activity implements DisplayManager.Displ
     void chooseScene(int slot) {
         stopClipRecord();
         sceneSlot = slot;
+        scenePage = slot / FizrScore.PAGE_SIZE;
         FizrState scene = score.scenes[slot];
         if (scene == null) {
             panel().refresh();
@@ -655,17 +678,20 @@ public final class FizrActivity extends Activity implements DisplayManager.Displ
 
     void duplicateScene() {
         int target = score.firstEmpty();
-        if (target < 0 || score.scenes[sceneSlot] == null) return;
+        if (score.scenes[sceneSlot] == null) return;
+        stopClipRecord();
+        score.ensureSlot(target);
         score.scenes[target] = score.scenes[sceneSlot].copy();
         score.names[target] = score.title(sceneSlot) + " copy";
         score.clips[target] = FizrClip.decode(score.clips[sceneSlot].encode());
         audio.clip(target, score.clips[target]);
-        if (recordClipSlot >= 0) stopClipRecord();
         scoreChanged();
         chooseScene(target);
     }
 
     void storeScene(int slot, String title) {
+        score.ensureSlot(slot);
+        scenePage = slot / FizrScore.PAGE_SIZE;
         if (score.scenes[slot] != null) return;
         if (slot != sceneSlot) {
             stopClipRecord();
@@ -958,8 +984,33 @@ public final class FizrActivity extends Activity implements DisplayManager.Displ
 
     void edit(int index, int value, boolean commit) {
         if (!setParameter(index, value)) return;
-        if (index == FizrState.OUT && isSequencing()) {
-            beforeSequence.set(index, value);
+        publishEdit(index == FizrState.OUT, commit);
+    }
+
+    // Publish one patch and one clip tick for all faders that moved in this touch event.
+    boolean editSendLevels(int[] levels) {
+        boolean changed = false;
+        for (int i = 0; i < levels.length; i++) {
+            if (levels[i] >= 0) changed |= setParameter(FizrUpperMix.sendParameter(i), levels[i]);
+        }
+        if (changed) publishEdit(false, false);
+        return changed;
+    }
+
+    boolean editMixerLevels(int[] levels) {
+        boolean nodesChanged = false;
+        for (int i = 0; i < FizrState.NODES; i++) {
+            if (levels[i] >= 0) nodesChanged |= setParameter(FizrState.node(i, FizrState.LEVEL), levels[i]);
+        }
+        int main = levels[FizrState.NODES];
+        boolean mainChanged = main >= 0 && setParameter(FizrState.OUT, main);
+        if (nodesChanged || mainChanged) publishEdit(!nodesChanged, false);
+        return nodesChanged || mainChanged;
+    }
+
+    private void publishEdit(boolean outputOnly, boolean commit) {
+        if (outputOnly && isSequencing()) {
+            beforeSequence.set(FizrState.OUT, patch.value[FizrState.OUT]);
             audio.patch(beforeSequence, activeScene);
             panel().refresh();
             if (commit) savePatch();
@@ -1003,7 +1054,7 @@ public final class FizrActivity extends Activity implements DisplayManager.Displ
 
     private boolean start() {
         if (running) return true;
-        if (audioManager.requestAudioFocus(focus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+        if (!focusHeld && audioManager.requestAudioFocus(focus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
             showError(0);
             return false;
         }
@@ -1032,11 +1083,15 @@ public final class FizrActivity extends Activity implements DisplayManager.Displ
         audio.run(false);
         finishSequence(true);
         if (close) audio.stop();
-        if (focusHeld) audioManager.abandonAudioFocusRequest(focus);
-        focusHeld = false;
+        if (close) releaseFocus();
         statusError = false;
         status = close ? "STEREO  ·  READY" : "STEREO  ·  PAUSED";
         panel().refresh();
+    }
+
+    private void releaseFocus() {
+        if (focusHeld) audioManager.abandonAudioFocusRequest(focus);
+        focusHeld = false;
     }
 
     private void showError(int error) {

@@ -27,7 +27,20 @@ final class FizrAudio implements AutoCloseable {
     void clip(int slot, FizrClip clip) {
         if (handle == 0) return;
         clip.pack(clipData);
-        clip(handle, slot, clipData);
+        clip(handle, slot, clipData, true);
+    }
+
+    void replaceClips(FizrScore score) {
+        if (handle == 0) return;
+        beginClips(handle);
+        for (int i = 0; i < score.clips.length; i++) {
+            FizrClip clip = score.clips[i];
+            if (clip.length != FizrClip.DEFAULT_LENGTH || (clip.enabled && !clip.lanes.isEmpty())) {
+                clip.pack(clipData);
+                clip(handle, i, clipData, false);
+            }
+        }
+        publishClips(handle);
     }
 
     void restartClip() { if (handle != 0) restartClip(handle); }
@@ -46,6 +59,7 @@ final class FizrAudio implements AutoCloseable {
 
     int start() { return handle == 0 ? -1 : start(handle); }
     void stop() { if (handle != 0) stop(handle); }
+    boolean pauseComplete() { return handle == 0 || pauseComplete(handle); }
     void run(boolean enabled) { if (handle != 0) run(handle, enabled); }
     void strike(int node, boolean fracture) { if (handle != 0) strike(handle, 1 << node, fracture); }
     void reseed() { if (handle != 0) strike(handle, (1 << FizrState.NODES) - 1, false); }
@@ -72,9 +86,12 @@ final class FizrAudio implements AutoCloseable {
     private static native void destroy(long handle);
     private static native int start(long handle);
     private static native void stop(long handle);
+    private static native boolean pauseComplete(long handle);
     private static native void run(long handle, boolean run);
     private static native void patch(long handle, float[] input, int milliseconds, int slot, int routeFadeMs, boolean fadeChangedRoutes);
-    private static native void clip(long handle, int slot, float[] input);
+    private static native void clip(long handle, int slot, float[] input, boolean publish);
+    private static native void beginClips(long handle);
+    private static native void publishClips(long handle);
     private static native void restartClip(long handle);
     private static native int clipTick(long handle);
     private static native void program(long handle, float[] input);

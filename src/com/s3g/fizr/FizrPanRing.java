@@ -24,15 +24,15 @@ final class FizrPanRing {
         line(canvas, CX - RADIUS, CY, CX + RADIUS, CY, LINE, 1);
         line(canvas, CX, CY - RADIUS, CX, CY + RADIUS, LINE, 1);
         paint.setStyle(Paint.Style.STROKE);
-        paint.setStrokeWidth(1.3f);
+        paint.setStrokeWidth(.85f);
         paint.setColor(LINE);
         canvas.drawCircle(CX, CY, RADIUS, paint);
         int selected = armed >= 0 ? armed : app.node;
         double a = angle(selected);
         float x = CX + RADIUS * (float) Math.sin(a), y = CY - RADIUS * (float) Math.cos(a);
         float right = rightFraction(app, selected);
-        line(canvas, x, y, LEFT, SPEAKERS, rayColor(1f - right), 1.4f);
-        line(canvas, x, y, RIGHT, SPEAKERS, rayColor(right), 1.4f);
+        line(canvas, x, y, LEFT, SPEAKERS, rayColor(1f - right), 1f);
+        line(canvas, x, y, RIGHT, SPEAKERS, rayColor(right), 1f);
         speaker(canvas, LEFT, "L");
         speaker(canvas, RIGHT, "R");
         for (int i = 0; i < NODES; i++) {
@@ -46,20 +46,18 @@ final class FizrPanRing {
 
     private void circle(Canvas canvas, float x, float y, boolean selected, boolean source, int node) {
         paint.setStyle(Paint.Style.FILL);
-        paint.setColor(source ? HIT : PANEL);
-        canvas.drawCircle(x, y, 19, paint);
+        paint.setColor(source ? HIT : BACK);
+        canvas.drawCircle(x, y, 14, paint);
         paint.setStyle(Paint.Style.STROKE);
         paint.setColor(selected ? HIT : DIM);
-        paint.setStrokeWidth(selected ? 1.8f : 1);
-        canvas.drawCircle(x, y, 19, paint);
-        text(canvas, Integer.toString(node + 1), x, y + 6, source ? BACK : selected ? HIT : TEXT, 16);
+        paint.setStrokeWidth(selected ? 1.3f : .8f);
+        canvas.drawCircle(x, y, 14, paint);
+        text(canvas, Integer.toString(node + 1), x, y + 5, source ? BACK : selected ? HIT : TEXT, 14);
     }
 
     private void speaker(Canvas canvas, float x, String name) {
-        paint.setStyle(Paint.Style.FILL);
-        paint.setColor(PANEL);
-        canvas.drawRect(x - 16, SPEAKERS - 15, x + 16, SPEAKERS + 15, paint);
-        text(canvas, name, x, SPEAKERS + 5, TEXT, 15);
+        line(canvas, x - 10, SPEAKERS - 7, x + 10, SPEAKERS - 7, DIM, 1);
+        text(canvas, name, x, SPEAKERS + 10, TEXT, 14);
     }
 
     private void line(Canvas c, float x, float y, float x2, float y2, int color, float width) {
@@ -72,7 +70,7 @@ final class FizrPanRing {
     private void text(Canvas c, String text, float x, float y, int color, int size) {
         paint.setStyle(Paint.Style.FILL);
         paint.setColor(color);
-        paint.setTypeface(mono(app, true));
+        paint.setTypeface(mono(app, false));
         paint.setTextSize(size);
         paint.setTextAlign(Paint.Align.CENTER);
         c.drawText(text, x, y, paint);

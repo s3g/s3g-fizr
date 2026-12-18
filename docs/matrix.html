@@ -49,10 +49,19 @@
           <a class="figure-link" href="images/wires.webp">
             <img src="images/wires.webp" width="1920" height="1080" alt="Wire view showing live signal traces between the eight source and eight destination ports." loading="lazy" decoding="async">
           </a>
-          <figcaption>The cable itself shows the signal passing through the connection.</figcaption>
+          <figcaption>In GAIN, the cable traces the audio passing through the connection.</figcaption>
         </figure>
         <p>Drag from a source port on the left to a destination port on the right. This adds a connection using the brush, or removes the existing connection. Tap a wire to select it.</p>
-        <p>In <strong>GAIN</strong>, orange is positive and cyan is negative. In <strong>MOD</strong>, lavender is positive, green is negative, and gray is zero. Thicker lines indicate stronger modulation amounts in MOD view. The live gain readout reports the gain after motion and routing normalization.</p>
+        <p>In <strong>GAIN</strong>, orange is positive and cyan is negative. <strong>ROUTE LIVE</strong> shows the resulting gain after motion, routing normalization and smoothing.</p>
+
+        <figure class="screen">
+          <a class="figure-link" href="images/wires-mod.webp">
+            <img src="images/wires-mod.webp" width="1920" height="1080" alt="Bright and faint cables show the strength of the routes in the motion field." loading="lazy" decoding="async">
+          </a>
+          <figcaption>As the field moves, follow the connections that brighten across the matrix.</figcaption>
+        </figure>
+        <p>In <strong>MOD</strong>, the whole wire brightens as its route opens and fades to a faint line as it closes. During playback, brightness follows the magnitude of the live route gain. With <strong>SWING</strong>, a wire can fade through zero and brighten again as its polarity reverses. Read the sign under <strong>ROUTE LIVE</strong>.</p>
+        <p>Lavender indicates a positive modulation assignment, green a negative assignment, and gray zero. Press <strong>HOLD</strong> to freeze the field. When playback is stopped, brightness shows the saved route gains.</p>
 
         <h2 id="route-fade">Route Fade and randomization</h2>
         <p>Use <strong>PATCH → ROUTE FADE</strong> to set the time for adding and removing connections. The setting ranges from 0 to 1,000 ms, defaults to 80 ms, and applies to both the signal and its grid or wire animation. FIZR remembers it across projects and app launches.</p>

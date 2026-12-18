@@ -12,7 +12,7 @@ import static com.s3g.fizr.FizrStyle.*;
 final class FizrAnalysisDisplay {
     private static final int ROWS = 180;
     private static final float LEFT = 68, RIGHT = 752, TOP = 99, BOTTOM = 468, WIDTH = 928;
-    private static final float METER_X = 808, METER_WIDTH = 42;
+    private static final float METER_X = 808, METER_STRIDE = 52, METER_WIDTH = 18;
     private static final int[] FREQUENCIES = {50, 200, 1000, 5000, 15000};
     private static final String[] FREQUENCY_LABELS = {"50", "200", "1k", "5k", "15k"};
     private static final int[] METER_MARKS = {0, -12, -24, -48};
@@ -123,7 +123,7 @@ final class FizrAnalysisDisplay {
 
     private void drawMeters(Canvas c, boolean running) {
         drawMeter(c, METER_X, "L", running ? leftDb : -60);
-        drawMeter(c, METER_X + METER_WIDTH + 10, "R", running ? rightDb : -60);
+        drawMeter(c, METER_X + METER_STRIDE, "R", running ? rightDb : -60);
         for (int db : METER_MARKS) {
             float y = meterY(db);
             text(c, Integer.toString(db), METER_X - 6, y + 4, 10, DIM, Paint.Align.RIGHT);
@@ -132,6 +132,7 @@ final class FizrAnalysisDisplay {
     }
 
     private void drawMeter(Canvas c, float left, String label, float db) {
+        left += (METER_STRIDE - METER_WIDTH) * .5f;
         float right = left + METER_WIDTH;
         rect(c, left, TOP, right, BOTTOM, PANEL);
         int floor = -60;
