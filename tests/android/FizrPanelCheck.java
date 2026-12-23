@@ -14,6 +14,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.SeekBar;
+import android.widget.ScrollView;
 import java.io.File;
 import java.io.FileOutputStream;
 
@@ -38,12 +39,127 @@ public final class FizrPanelCheck extends Instrumentation {
             }
             check(panel != null && panel.getWidth() > 0, "Thor lower screen missing");
             panels();
-            report.putString("stream", "PASS: navigation, layout, focus, fader reset, capture and clip returns");
+            networkPages();
+            fractureRelay();
+            clipChangingEditors();
+            heldRelayLoop();
+            press("SCENES");
+            final int[] previous=new int[2];
+            ui(()->{previous[0]=app.sceneSlot;previous[1]=app.score.firstEmpty();});
+            press("LIBRARY"); dialogClick("SCENE LIBRARY","FACTORY");
+            View[] factoryWindow=new View[1];
+            ui(()->{
+                for(View window:android.view.inspector.WindowInspector.getGlobalWindowViews())
+                    if(window.isShown() && containsTitle(window,"ADD FACTORY SCENES")) factoryWindow[0]=window;
+                check(factoryWindow[0]!=null,"Factory scene chooser missing");
+            });
+            image("factory-scenes",factoryWindow[0]);
+            dialogClick("ADD FACTORY SCENES","ADD ALL");
+            ui(()->check(app.sceneSlot==previous[0],"Factory import switched the sounding scene"));
+            int slot=previous[1]+(previous[0]==previous[1]?1:0);
+            dialogClick("SCENE LIBRARY",(slot+1)+"   Packet Division");
+            dialogClick("Packet Division","RECALL");
+            ui(()->check(app.sceneSlot==slot && app.selectedClip().enabled &&
+                    app.displayedValue(FizrState.node(1,FizrState.KIND))==FizrState.DIVIDER
+                    && app.displayedValue(FizrState.baySlot(1,0))==FizrState.BAY_ECHO
+                    && app.displayedValue(FizrState.bayWire(2,1))==5,"Factory recall failed"));
+            checkTransportTails();
+            checkInsertLoopGuard();
+            int xruns=checkFullInsertBay();
+            report.putString("stream", "PASS: 24 active insert slots on Thor, XRUN delta "+xruns+"; Run/Pause delay, Room and Plate captures, twelve engine editors, factory scene import and recall, sound copying and variation, panels, clips, held relay loops and release, held recording from tick zero, multi-touch sweeps and automated slider drags");
             finish(Activity.RESULT_OK, report);
         } catch (Throwable failure) {
             report.putString("stream", android.util.Log.getStackTraceString(failure));
             finish(Activity.RESULT_CANCELED, report);
         }
+    }
+
+    private void checkInsertLoopGuard() {
+        ui(()->{
+            app.panic();
+            FizrState p=new FizrState();
+            p.set(FizrState.OUT,10);
+            app.loadProject(new FizrProject(p,new FizrScore(),0,0,0,0,false,false,false,false));
+        });
+        press("NODES"); press("INSERT");
+        tapBay(0,1,true); tapBay(0,0,true); press("REPLACE");
+        ui(()->{ if(!app.running) app.toggle(); });
+        SystemClock.sleep(500); idle();
+        ui(()->check(app.running && (int)app.telemetry[FizrState.BAY_GUARD]==16,"Loaded direct loop lost its local input"));
+        press("UNPATCH"); SystemClock.sleep(250); idle();
+        ui(()->{check(app.running && (int)app.telemetry[FizrState.BAY_GUARD]==0,"Unpatch did not release loop guard"); app.toggle();});
+    }
+
+    private int checkFullInsertBay() {
+        ui(()->{
+            if(app.running) app.toggle();
+            app.patch=new FizrState();
+            for(int n=0;n<8;n++) for(int s=0;s<3;s++) {
+                app.patch.set(FizrState.baySlot(n,s),5+(n+s)%4);
+                int wire=FizrState.bayWire(n,s);
+                app.patch.set(wire,1+((n+7)%8)*4+s+1);
+                app.patch.set(wire+1,25);
+            }
+            app.patch.set(FizrState.OUT,18);
+            app.patchChanged(true); app.toggle(); app.strike(false);
+        });
+        SystemClock.sleep(500);
+        int[] before={0},after={0};
+        ui(()->{check(app.running && app.audioRate()>0,"Full patchbay audio stream"); before[0]=app.audioXruns();});
+        SystemClock.sleep(3000);
+        ui(()->{after[0]=app.audioXruns(); if(app.running) app.toggle();});
+        return after[0]-before[0];
+    }
+
+    // Read the existing recorder tap after the actual footer pause and a UI
+    // patch publication. The clip opens the return; the stored patch closes it.
+    private void checkTransportTails() throws ReflectiveOperationException {
+        java.lang.reflect.Field field=FizrActivity.class.getDeclaredField("audio");
+        field.setAccessible(true);
+        FizrAudio audio=(FizrAudio)field.get(app);
+        for(int effect=0;effect<4;effect++) {
+            final int chosen=effect; // dry reference, delay, Room, Plate
+            ui(app::panic);
+            SystemClock.sleep(80);
+            ui(()->{
+                FizrState p=new FizrState();
+                java.util.Arrays.fill(p.value,0,FizrState.NODE,0);
+                for(int n=0;n<FizrState.NODES;n++) p.set(FizrState.node(n,FizrState.LEVEL),0);
+                p.set(FizrState.node(0,FizrState.KIND),FizrState.HISS);
+                p.set(FizrState.node(0,FizrState.LEVEL),90);
+                p.set(FizrState.OUT,74); p.set(FizrState.DELAY_MS,650); p.set(FizrState.FEEDBACK,45);
+                p.set(FizrState.VERB_TYPE,chosen==2?1:0); p.set(FizrState.DECAY,5200);
+                p.set(FizrState.VERB_RETURN,0); p.set(FizrState.DELAY_RETURN,0);
+                int fxReturn=chosen==1?FizrState.DELAY_RETURN:FizrState.VERB_RETURN;
+                if(chosen>0) p.set(chosen==1?FizrState.DELAY_SEND:FizrState.VERB_SEND,100);
+                FizrScore score=new FizrScore(); score.scenes[0]=p.copy();
+                score.clips[0].record(fxReturn,0,-1,100,100);
+                app.loadProject(new FizrProject(p,score,0,0,0,0,false,false,false,false));
+            });
+            press("▶ RUN"); SystemClock.sleep(350);
+            ui(()->{
+                control("Ⅱ PAUSE").performClick();
+                app.edit(FizrState.REGEN,49,true);
+            });
+            SystemClock.sleep(240);
+            short[] pcm=new short[2048];
+            long[] metadata=new long[2];
+            int peak=0,frames=0;
+            audio.captureAudio(true);
+            try {
+                long until=SystemClock.uptimeMillis()+750;
+                while(SystemClock.uptimeMillis()<until) {
+                    int count;
+                    while((count=audio.readCapture(pcm,metadata))>0) {
+                        frames+=count;
+                        for(int i=0;i<2*count;i++) peak=Math.max(peak,Math.abs((int)pcm[i]));
+                    }
+                    SystemClock.sleep(10);
+                }
+            } finally { audio.captureAudio(false); }
+            check(frames>0 && (effect==0?peak<=1:peak>4),"Pause return "+effect+" frames="+frames+" peak="+peak);
+        }
+        ui(app::panic);
     }
 
     private void ui(Runnable action) {
@@ -80,6 +196,20 @@ public final class FizrPanelCheck extends Instrumentation {
     private void press(String name) {
         ui(() -> { View v=control(name); check(v.isEnabled(), "Disabled " + name); v.performClick(); });
         idle();
+        ui(() -> checkLowerFit(name));
+    }
+
+    private void checkLowerFit(String action) {
+        for (int i = 0; i < panel.getChildCount(); i++) {
+            View view = panel.getChildAt(i);
+            if (!(view instanceof ScrollView)) continue;
+            ScrollView viewport = (ScrollView) view;
+            check(!viewport.canScrollVertically(1) && !viewport.canScrollVertically(-1),
+                    action + " leaves the lower page scrollable (" + viewport.getChildAt(0).getHeight()
+                            + " px of content, " + viewport.getHeight() + " px available)");
+            return;
+        }
+        throw new AssertionError("Lower console viewport missing");
     }
 
     private static Rect bounds(View v) {
@@ -135,6 +265,10 @@ public final class FizrPanelCheck extends Instrumentation {
 
     // Triples are Android pointer ID and (x,y) in the upper surface's 960 x 540 coordinates.
     private void mixerTouch(long down, int action, int actionIndex, int... contacts) {
+        upperTouch(down, action, actionIndex, null, contacts);
+    }
+
+    private void upperTouch(long down, int action, int actionIndex, float[] major, int... contacts) {
         int count = contacts.length / 3;
         MotionEvent.PointerProperties[] ids = new MotionEvent.PointerProperties[count];
         MotionEvent.PointerCoords[] coords = new MotionEvent.PointerCoords[count];
@@ -145,6 +279,7 @@ public final class FizrPanelCheck extends Instrumentation {
             coords[i] = new MotionEvent.PointerCoords();
             coords[i].x = contacts[3*i+1] * upper.getWidth() / 960f;
             coords[i].y = contacts[3*i+2] * upper.getHeight() / 540f;
+            coords[i].touchMajor = major==null ? 0 : major[i];
             coords[i].pressure = coords[i].size = 1;
         }
         MotionEvent e = MotionEvent.obtain(down, SystemClock.uptimeMillis(),
@@ -152,6 +287,77 @@ public final class FizrPanelCheck extends Instrumentation {
                 0, 0, 1, 1, 0, 0, android.view.InputDevice.SOURCE_TOUCHSCREEN, 0);
         upper.dispatchTouchEvent(e);
         e.recycle();
+    }
+
+    private void fractureRelay() {
+        press("RELAY");
+        long down=SystemClock.uptimeMillis();
+        upperTap(91,96); // edit node 1 response
+        upperTap(570,28); // one hop -> two
+        upperTap(820,28); // 60 -> 90 ms
+        ui(() -> {
+            check(app.patch.value[FizrState.RELAY_MODE]==1 && app.patch.value[FizrState.RELAY_HOPS]==2
+                    && app.patch.value[FizrState.RELAY_DELAY]==90,"Relay settings");
+            mixerTouch(down,MotionEvent.ACTION_DOWN,0,1,256,95);
+            mixerTouch(down,MotionEvent.ACTION_POINTER_DOWN,1,1,256,95,7,780,200);
+            check(app.patch.value[FizrState.RELAY_HOLD]==1 && app.patch.value[FizrState.RELAY_HOLD+2]==1,"Independent held traces");
+        });
+        press("CONTROL CLIP");
+        press("RECORD");
+        ui(() -> {
+            FizrClip c=app.selectedClip();
+            int origins=0;
+            for (int id:c.lanes.keySet()) if (id>=4208 && id<=4440) origins |= c.lanes.get(id).getOrDefault(0,0);
+            check(origins==5 && c.lanes.get(FizrState.RELAY_HOLD+2).get(0)==1,"Missing held relay at tick zero");
+            mixerTouch(down,MotionEvent.ACTION_MOVE,0,7,780,200,1,400,365);
+            check(app.patch.value[FizrState.RELAY_HOLD]==0 && app.patch.value[FizrState.RELAY_HOLD+5]==1,"Swept trace ownership");
+        });
+        image("fracture-relay",upper);
+        ui(() -> {
+            mixerTouch(down,MotionEvent.ACTION_POINTER_UP,1,7,780,200,1,400,365);
+            mixerTouch(down,MotionEvent.ACTION_UP,0,7,780,200);
+            check(app.patch.value[FizrState.RELAY_HOLD+2]==0 && app.patch.value[FizrState.RELAY_HOLD+5]==0,"Released gates stuck");
+            int origins=0;
+            for (int id:app.selectedClip().lanes.keySet()) if (id>=4208 && id<=4440)
+                for (int mask:app.selectedClip().lanes.get(id).values()) origins |= mask;
+            check((origins & 63)==63,"Rapid sweep skipped trace entries");
+        });
+        press("STOP REC");
+        press("GRID");
+    }
+
+    private void heldRelayLoop() {
+        ui(() -> {
+            if (app.selectedClip().enabled) app.toggleClipEnabled();
+            app.selectSurface(3);
+            java.util.Arrays.fill(app.patch.value,0,FizrState.ROUTES,0);
+            for (int n=0;n<4;n++) app.patch.set(FizrState.route(n+1,n),75);
+            app.patch.set(FizrState.route(2,4),-75);
+            app.patch.set(FizrState.RELAY_HOPS,1);
+            app.patch.set(FizrState.RELAY_DELAY,120);
+            app.patchChanged(false);
+        });
+        long down=SystemClock.uptimeMillis();
+        ui(() -> mixerTouch(down,MotionEvent.ACTION_DOWN,0,1,256,95));
+        boolean[] lit={false};
+        boolean prior=false;
+        int arrivals=0;
+        while (SystemClock.uptimeMillis()-down<3000 && arrivals<2) {
+            ui(() -> lit[0]=app.telemetry[FizrState.RELAY_LIGHTS+4]<0);
+            if (lit[0] && !prior) arrivals++;
+            prior=lit[0];
+            SystemClock.sleep(15);
+        }
+        ui(() -> mixerTouch(down,MotionEvent.ACTION_UP,0,1,256,95));
+        check(arrivals==2,"Held row never circled back to node 5");
+        SystemClock.sleep(250);
+        for (int i=0;i<12;i++) {
+            ui(() -> {
+                for (int n=0;n<FizrState.NODES;n++)
+                    check(app.telemetry[FizrState.RELAY_LIGHTS+n]==0,"Relay still hopping after lift");
+            });
+            SystemClock.sleep(30);
+        }
     }
 
     private void recordMixerFaders() {
@@ -278,6 +484,325 @@ public final class FizrPanelCheck extends Instrumentation {
         } finally { app.telemetry[route] = saved; }
     }
 
+    private void tapBay(int n,int boundary,boolean jack) {
+        ui(()->{
+            View v=app.insertBay.getChildAt(1);
+            float x=v.getWidth()*(.215f+.235f*(boundary+(jack?0:.5f)));
+            float y=v.getHeight()*(n+1.06f)/8.65f;
+            tap(v,x,y,SystemClock.uptimeMillis());
+        });
+        idle();
+    }
+    private void checkBaySurface() {
+        upperPress("MDLY"); ui(()->check(control("DEPTH").isEnabled(),"Modulated delay label"));
+        upperPress("FSHFT"); ui(()->check(control("FINE").isEnabled(),"Frequency shifter label"));
+        upperPress("RELAY"); press("SLOT B"); upperPress("ECHO");
+        ui(()->check(control("TIME").isEnabled() && find(upper,"ECHO").isSelected(),"Slot B echo editor"));
+        upperPress("COPY SLOT"); tapBay(4,2,false); upperPress("DONE");
+        ui(()->check(app.patch.value[FizrState.baySlot(4,2)]==5,"Copy to different node and slot"));
+        upperPress("SWAP"); tapBay(4,0,false);
+        ui(()->check(app.patch.value[FizrState.baySlot(4,0)]==5 && app.patch.value[FizrState.baySlot(4,2)]==0,"Swap"));
+        upperPress("COPY ROW"); tapBay(5,1,false); upperPress("DONE");
+        ui(()->check(app.patch.value[FizrState.baySlot(5,0)]==5,"Copy row"));
+        tapBay(4,0,false); upperPress("COMB");
+        tapBay(2,1,true); tapBay(4,0,true);
+        ui(()->check(app.patch.value[FizrState.bayWire(4,0)]==10 && control("CABLE LEVEL").isEnabled(),"Tap-to-patch"));
+        press("REPLACE");
+        ui(()->check(app.patch.value[FizrState.bayWire(4,0)+2]==1,"Cable mode"));
+        press("MODULE"); image("insert-bay",upper); image("node-insert",panel);
+        tapBay(4,0,true); press("UNPATCH");
+        ui(()->check(app.patch.value[FizrState.bayWire(4,0)]==0,"Unpatch"));
+        tapBay(2,0,false); upperPress("OFF"); press("SLOT B"); upperPress("OFF");
+        tapBay(4,0,false); upperPress("OFF"); tapBay(5,0,false); upperPress("OFF"); tapBay(2,0,false);
+    }
+
+    private void networkPages() {
+        press("MOTION"); press("REACT"); press("EDGE");
+        ui(()->check(app.patch.value[FizrState.REACT]==3 && control("RELEASE").isEnabled(),"React page"));
+        press("FIELD");
+        press("PATCH"); press("STRUCTURE"); press("HUB"); press("3"); press("APPLY");
+        ui(()->check(app.patch.value[FizrState.route(5,2)]!=0 && control("UNDO").isEnabled(),"Hub action"));
+        press("UNDO"); press("RETURN");
+        for (String effect : new String[]{"DRY", "WOOL", "RELAY", "PHASE", "THROAT"}) press(effect);
+        ui(() -> {
+            Rect send = bounds(control("NODE SEND")), to = bounds(control("RETURN TO")), gain = bounds(control("RETURN GAIN"));
+            check(send.top == to.top && to.top == gain.top && send.right < to.left && to.right < gain.left,
+                    "Return routing must read from source send to destination to gain");
+            check(control("VOWEL").isEnabled(), "Internal return lost processor controls");
+        });
+        image("internal-return", panel);
+        press("ROUTES"); press("NODES"); press("SOUND"); press("2");
+        int original=app.patch.value[FizrState.node(1,FizrState.KIND)];
+        press("BROWSE SOUNDS"); upperPress("NATURAL RADIO"); upperPress("DAWN");
+        ui(()->check(app.patch.value[FizrState.node(1,FizrState.KIND)]==original,"Browsing wrote to a node"));
+        image("sound-browser",upper);
+        upperPress("COPY TO…");
+        upperPress("PASTE to node 6");
+        ui(()->check(app.patch.value[FizrState.node(5,FizrState.KIND)]==original,"Copied pending browser choice"));
+        upperPress("DONE");
+        ui(()->check(find(upper,"Load DAWN on node 2")!=null,"Lost browser choice after copy"));
+        upperPress("BACK");
+        press("BROWSE SOUNDS");
+        ui(()->{
+            app.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN,KeyEvent.KEYCODE_BUTTON_R1));
+            check(find(upper,"PICKUP").isFocused(),"Family shortcut lost the browser cursor");
+            app.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN,KeyEvent.KEYCODE_DPAD_DOWN));
+            check(find(upper,"BLEED").isSelected(),"D-pad did not select a sound");
+            app.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN,KeyEvent.KEYCODE_BUTTON_A));
+            check(app.patch.value[FizrState.node(1,FizrState.KIND)]==FizrState.BLEED,"A did not load highlighted sound");
+        });
+        for (int k=0;k<FizrState.ENGINES.length;k++) {
+            final int type=k;
+            press("BROWSE SOUNDS");
+            upperPress(k<=3 || k==FizrState.DIVIDER || k==FizrState.REMANENCE?"NETWORK":k==FizrState.PICKUP || k==FizrState.BLEED || k==FizrState.TUNER?"ELECTRICAL":"NATURAL RADIO");
+            upperPress(FizrState.ENGINES[k]); upperPress("LOAD");
+            ui(()->check(find(upper,"LEVEL")==null && find(upper,"LOAD")==null,"Load must return to the performance surface"));
+            press("EDIT N2");
+            ui(()->check(app.patch.value[FizrState.node(1,FizrState.KIND)]==type,"Wrong node assignment"));
+            if(k==FizrState.DIVIDER) image("divider",upper);
+            if(k>=1 && k<=3) {
+                upperPress("INDEPENDENT");
+                ui(()->{
+                    View level=find(upper,"LEVEL");
+                    android.view.ViewParent parent=level.getParent();
+                    while(parent!=null && !(parent instanceof android.widget.ScrollView)) parent=parent.getParent();
+                    check(parent!=null,"Engine editor viewport");
+                    android.widget.ScrollView viewport=(android.widget.ScrollView)parent;
+                    check(!viewport.canScrollVertically(1) && !viewport.canScrollVertically(-1),
+                            FizrState.ENGINES[type]+" Independent requires scrolling");
+                    if(type==1) {
+                        check(bounds(find(upper,"INDEPENDENT")).top==bounds(find(upper,"PLATE")).top,"Fissure choice pairs");
+                        check(bounds(find(upper,"DEBRIS")).bottom<=bounds(viewport).bottom,"Fissure bottom row clipped");
+                    }
+                });
+            }
+            if(k==1) {upperPress("PLATE"); ui(()->check(find(upper,"DECAY")!=null,"Missing decay"));}
+            if(k==2) ui(()->check(find(upper,"SHIFT") instanceof SeekBar && find(upper,"LOCAL REGEN")!=null,"Shift details"));
+            for(int field:FizrState.ENGINE_FIELDS[k]) ui(()->{
+                SeekBar rail=(SeekBar)find(upper,FizrState.EXTRA_LABELS[field]);
+                check(rail!=null,"Missing "+FizrState.EXTRA_LABELS[field]);
+                rail.onKeyDown(KeyEvent.KEYCODE_DPAD_RIGHT,new KeyEvent(KeyEvent.ACTION_DOWN,KeyEvent.KEYCODE_DPAD_RIGHT));
+                check(app.patch.value[FizrState.ext(1,field)]==FizrState.EXTRA_DEFAULTS[field]+1,"Engine parameter write");
+            });
+            if(k>=FizrState.PICKUP && k<=FizrState.HISS) {
+                String name=k==FizrState.PICKUP?"ARC":k==FizrState.VLF?"TWEEK":k==FizrState.BLEED?"OVERLOAD":k==FizrState.DAWN?"TRAIN":"DRIFT";
+                int field=k<=FizrState.BLEED?k-FizrState.PICKUP:k==FizrState.DAWN?5:10;
+                ui(()->{
+                    SeekBar slider=(SeekBar)find(upper,name);
+                    check(slider!=null && slider.isShown(),"Missing "+name);
+                    int before=slider.getProgress();
+                    slider.onKeyDown(KeyEvent.KEYCODE_DPAD_RIGHT,new KeyEvent(KeyEvent.ACTION_DOWN,KeyEvent.KEYCODE_DPAD_RIGHT));
+                    check(app.patch.value[FizrState.nature(1,field)]>before,"Edit lost "+name);
+                });
+            }
+            if(k==FizrState.DAWN) {
+                ui(()->{
+                    Rect back=bounds(find(upper,"BACK")), clip=bounds(find(upper,"CONTROL CLIP"));
+                    check(clip.right<back.left && clip.width()==back.width(),"Editor header action slots");
+                    check(bounds(find(upper,"DRIVE")).width()==bounds(find(upper,"RISE")).width(),"Engine column widths");
+                    app.edit(FizrState.nature(1,5),83,true);
+                    find(upper,"TRAIN").requestFocusFromTouch();
+                });
+                upperPress("RESET");
+                ui(()->{
+                    int field=FizrState.nature(1,5);
+                    check(app.patch.value[field]==FizrState.NATURE_DEFAULTS[5],"Reset did not follow active field");
+                    find(upper,"TRAIN").requestFocusFromTouch();
+                    for(int key:new int[]{KeyEvent.KEYCODE_BUTTON_SELECT,KeyEvent.KEYCODE_DPAD_RIGHT,KeyEvent.KEYCODE_DPAD_UP,
+                            KeyEvent.KEYCODE_BUTTON_SELECT}) {
+                        app.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN,key));
+                    }
+                    check(app.patch.value[field]==FizrState.NATURE_DEFAULTS[5]+11,"Fine/coarse controller editing, got "+app.patch.value[field]+", expected "+(FizrState.NATURE_DEFAULTS[5]+11));
+                    app.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN,KeyEvent.KEYCODE_BUTTON_Y));
+                    check(app.patch.value[field]==FizrState.NATURE_DEFAULTS[5],"Y did not restore the selected field");
+                });
+                press("3");
+                ui(()->check(find(upper,"LEVEL")!=null && find(upper,"TRAIN")==null,"Retargeted editor kept old engine"));
+                press("2");
+                ui(()->check(find(upper,"TRAIN")!=null,"Returning to node lost engine editor"));
+                image("sound-editor",upper);
+                upperPress("COPY TO…");
+                upperPress("PASTE to node 7");
+                upperPress("PASTE WITH VARIATION to node 8");
+                ui(()->{
+                    check(!find(upper,"PASTE to node 2").isEnabled(),"Source is writable");
+                    check(app.patch.value[FizrState.nature(1,5)]==app.patch.value[FizrState.nature(6,5)],"Missing copied TRAIN");
+                    check(app.patch.value[FizrState.node(7,FizrState.KIND)]==type,"Variation changed engine");
+                    check(Math.abs(app.patch.value[FizrState.nature(1,5)]-app.patch.value[FizrState.nature(7,5)])<=8,"Variation range");
+                });
+                image("sound-copy",upper);
+                upperPress("DONE");
+            }
+            upperPress("BACK");
+        }
+        ui(()->check(find(panel,"MEMORY")==null,"Retired Memory page is visible"));
+        ui(()->{if(app.score.scenes[app.sceneSlot]==null) app.saveScene();});
+        press("SOUND"); press("EDIT N2");
+        upperPress("CONTROL CLIP");
+        press("RECORD");
+        ui(()->check(!app.controlClipPage && app.recordClipSlot>=0 && find(upper,"IMPRINT")!=null,"Recording lost editor"));
+        upperPress("STOP REC");
+        ui(()->check(app.recordClipSlot<0 && find(upper,"IMPRINT")!=null,"Stop recording lost editor"));
+        upperPress("BACK");
+        press("CONTROL CLIP"); press("RECORD"); press("STRIKE"); press("FRACTURE"); press("STOP REC");
+        ui(()->{FizrClip clip=app.selectedClip();check(clip.lanes.containsKey(FizrClip.STRIKE_EVENT)
+            && clip.lanes.containsKey(FizrClip.FRACTURE_EVENT),"Missing clip events");});
+    }
+
+    // Send events through the hierarchy so Android owns the same touch target as on Thor.
+    private void panelTouch(long down, int action, float x, float y) {
+        MotionEvent event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x, y, 0);
+        try { panel.dispatchTouchEvent(event); } finally { event.recycle(); }
+    }
+
+    private void checkLowerFaderTarget() {
+        final int param=FizrState.FEEDBACK;
+        final int[] saved={app.patch.value[param],app.patch.value[FizrState.DELAY_MS],app.patch.value[FizrState.DELAY_RETURN]};
+        ui(()->{
+            SeekBar rail=(SeekBar)control("FEEDBACK");
+            Rect card=bounds((View)rail.getParent()), root=bounds(panel);
+            card.offset(-root.left,-root.top);
+            long down=SystemClock.uptimeMillis();
+            // Start in the left padding above the name, then drag across into the next card.
+            panelTouch(down, MotionEvent.ACTION_DOWN,card.left+1,card.top+1);
+            panelTouch(down, MotionEvent.ACTION_MOVE,card.right-1,card.top+1);
+            check(rail.isPressed() && app.patch.value[param]==88,"Top of parameter box missed the drag");
+            panelTouch(down, MotionEvent.ACTION_UP,card.right+12,card.top+1);
+            check(!rail.isPressed() && app.patch.value[FizrState.DELAY_MS]==saved[1]
+                    && app.patch.value[FizrState.DELAY_RETURN]==saved[2],"Fader drag escaped its card");
+            // Tap the value above the rail. The bottom-left pixel of the card is also usable.
+            View value=((ViewGroup)((ViewGroup)rail.getParent()).getChildAt(0)).getChildAt(1);
+            float y=bounds(value).centerY()-root.top;
+            down=SystemClock.uptimeMillis();
+            panelTouch(down,MotionEvent.ACTION_DOWN,card.centerX(),y);
+            panelTouch(down,MotionEvent.ACTION_UP,card.centerX(),y);
+        });
+        SystemClock.sleep(android.view.ViewConfiguration.getDoubleTapTimeout()+60);
+        ui(()->{
+            check(Math.abs(app.patch.value[param]-44)<=1,"Tap on value missed the center of the fader");
+            SeekBar rail=(SeekBar)control("FEEDBACK");
+            Rect card=bounds((View)rail.getParent()), root=bounds(panel);
+            float x=card.left-root.left+1,y=card.bottom-root.top-1;
+            for(int i=0;i<2;i++) {
+                long down=SystemClock.uptimeMillis();
+                panelTouch(down,MotionEvent.ACTION_DOWN,x,y);
+                panelTouch(down,MotionEvent.ACTION_UP,x,y);
+            }
+            check(app.patch.value[param]==new FizrState().value[param],"Double-tap on padding missed reset");
+            app.edit(param,saved[0],true);
+        });
+    }
+
+    private void clipChangingEditors() {
+        if (app.running) press("Ⅱ PAUSE");
+        press("PATCH"); press("RETURN"); press("THROAT");
+        ui(() -> {
+            // A real Control Clip alternates the Return processor and the selected node's engine and insert.
+            int slot = app.score.firstEmpty();
+            app.storeScene(slot, "Changing editors");
+            app.clearClip();
+            FizrClip clip = app.selectedClip();
+            for (int id : new int[]{FizrState.BUS_INSERT, FizrState.node(app.node, FizrState.KIND),
+                    FizrState.insert(app.node, FizrState.INSERT_TYPE)}) {
+                boolean engine = id == FizrState.node(app.node, FizrState.KIND);
+                int first = engine ? 1 : 4, second = engine ? 2 : 1;
+                clip.record(id, 0, -1, first, first);
+                clip.record(id, FizrClip.TICKS / 2, 0, first, second);
+            }
+            app.edit(FizrState.detail(app.node, FizrState.FISSURE_FREE), 1, true);
+            app.edit(FizrState.detail(app.node, FizrState.SHIFT_FREE), 1, true);
+            app.setClipLength(600);
+            app.toggle();
+            app.rewindClip();
+        });
+        final View[] original = new View[1];
+        final float[] coords = new float[2];
+        long down = SystemClock.uptimeMillis();
+        ui(() -> {
+            original[0] = control("NODE SEND");
+            Rect slider = bounds(original[0]), root = bounds(panel);
+            coords[0] = slider.centerX() - root.left;
+            coords[1] = bounds((View)original[0].getParent()).top + 4 - root.top;
+            panelTouch(down, MotionEvent.ACTION_DOWN, coords[0], coords[1]);
+            panelTouch(down, MotionEvent.ACTION_MOVE, coords[0] + 65, coords[1]);
+            check(original[0].isPressed(), "Test drag did not engage send fader");
+        });
+        try {
+            awaitAlternation("VOWEL", "DRIVE", "NODE SEND", original[0]);
+            ui(() -> {
+                int send = FizrState.BUS_SEND + app.node;
+                int before = app.patch.value[send];
+                check(original[0].isPressed(), "Return automation interrupted the active drag");
+                coords[0] -= 65;
+                panelTouch(down, MotionEvent.ACTION_MOVE, coords[0], coords[1]);
+                check(app.patch.value[send] < before, "The held fader stopped writing after the effect changed");
+            });
+        } finally {
+            ui(() -> panelTouch(down, MotionEvent.ACTION_UP, coords[0], coords[1]));
+        }
+        press("NODES"); press("SOUND"); press("EDIT N"+(app.node+1));
+        final View[] level={null};
+        long upperDown=SystemClock.uptimeMillis();
+        ui(()->{
+            level[0]=find(upper,"LEVEL");
+            upperSlide(level[0],upperDown,MotionEvent.ACTION_DOWN,.32f);
+            upperSlide(level[0],upperDown,MotionEvent.ACTION_MOVE,.68f);
+            check(level[0].isPressed(),"Upper slider did not start a drag");
+        });
+        try {
+            awaitAlternation(upper,"TUNE","SHIFT","LEVEL",level[0]);
+            ui(()->{
+                int id=FizrState.node(app.node,FizrState.LEVEL);
+                int previous=app.patch.value[id];
+                upperSlide(level[0],upperDown,MotionEvent.ACTION_MOVE,.28f);
+                check(level[0].isPressed() && app.patch.value[id]<previous,"Changing engines interrupted upper slider");
+            });
+        } finally {
+            ui(()->upperSlide(level[0],upperDown,MotionEvent.ACTION_UP,.28f));
+        }
+        awaitAlternation(upper,"DECAY","LOCAL REGEN","COLOR",null);
+        upperPress("BACK"); press("INSERT");
+        awaitAlternation("VOWEL", "DRIVE", "BYPASS", null);
+        press("Ⅱ PAUSE");
+    }
+
+    private void upperSlide(View rail,long down,int action,float pos) {
+        Rect bounds=bounds(rail), root=bounds(upper);
+        MotionEvent event=MotionEvent.obtain(down,SystemClock.uptimeMillis(),action,
+                bounds.left-root.left+pos*bounds.width(),bounds.centerY()-root.top,0);
+        try { upper.dispatchTouchEvent(event); } finally { event.recycle(); }
+    }
+
+    private void awaitAlternation(String a, String b, String shared, View initial) {
+        awaitAlternation(panel,a,b,shared,initial);
+    }
+    private void awaitAlternation(View root,String a,String b,String shared,View initial) {
+        final View[] common = {initial};
+        final int[] changes = {0}, last = {-1};
+        long timeout = SystemClock.uptimeMillis() + 4000;
+        while (changes[0] < 4 && SystemClock.uptimeMillis() < timeout) {
+            ui(() -> {
+                if (common[0] == null) common[0] = find(root,shared);
+                check(common[0] != null && common[0] == find(root,shared), "Automation detached " + shared);
+                // Some engine buttons share names with parameters. Only count a visible slider.
+                int id = railVisible(root, a) ? 0 : railVisible(root, b) ? 1 : -1;
+                if (id >= 0 && id != last[0]) { last[0] = id; changes[0]++; }
+            });
+            SystemClock.sleep(35);
+        }
+        check(changes[0] >= 4, "Clip did not cycle " + a + " / " + b);
+    }
+
+    private static boolean railVisible(View v, String name) {
+        if (v.getVisibility() != View.VISIBLE) return false;
+        if (v instanceof SeekBar) return name.contentEquals(v.getContentDescription());
+        if (v instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup)v;
+            for (int i = 0; i < group.getChildCount(); i++) if (railVisible(group.getChildAt(i), name)) return true;
+        }
+        return false;
+    }
+
     private void panels() {
         press("PATCH");
         ui(() -> {
@@ -352,7 +877,7 @@ public final class FizrPanelCheck extends Instrumentation {
         press("NODES");
         ui(() -> sameRow("1"));
         image("node",panel);
-        press("INSERT"); press("3"); press("THROAT");
+        press("INSERT"); press("3"); upperPress("THRT");
         ui(() -> check(control("VOWEL").isEnabled() && control("SHIFT") instanceof SeekBar, "Throat editing"));
         ui(() -> {
             View trim = control("TRIM");
@@ -362,31 +887,35 @@ public final class FizrPanelCheck extends Instrumentation {
         image("node-insert",panel);
         press("BYPASS");
         press("4");
-        ui(() -> check(control("OFF").isSelected() && !control("BYPASS").isEnabled(), "Insert editor followed node"));
+        ui(() -> check(find(upper,"OFF").isSelected() && !control("BYPASS").isEnabled(), "Insert editor followed node"));
         press("3");
-        ui(() -> check(control("THROAT").isSelected() && app.patch.value[FizrState.insert(2,FizrState.INSERT_BYPASS)] == 1,
+        ui(() -> check(find(upper,"THRT").isSelected() && app.patch.value[FizrState.insert(2,FizrState.INSERT_BYPASS)] == 1,
                 "Insert or bypass lost when returning to node"));
-        press("BYPASS"); press("OFF"); press("ENGINE");
+        press("BYPASS"); upperPress("OFF");
+        checkBaySurface(); press("SOUND"); press("EDIT N"+(app.node+1));
         ui(() -> {
             app.edit(FizrState.node(app.node,FizrState.LEVEL),19,true);
-            View rail = control("LEVEL");
+            View rail = find(upper,"LEVEL");
             long t = SystemClock.uptimeMillis();
             tap(rail,rail.getWidth()*.3f,rail.getHeight()*.5f,t);
             tap(rail,rail.getWidth()*.3f,rail.getHeight()*.5f,t+100);
             check(app.patch.value[FizrState.node(app.node,FizrState.LEVEL)] == 66,"Double-tap rail reset");
+        });
+        ui(() -> {
+            View rail = find(upper,"LEVEL");
+            tap(rail, rail.getWidth() * .82f, rail.getHeight() / 2f, SystemClock.uptimeMillis());
+        });
+        SystemClock.sleep(android.view.ViewConfiguration.getDoubleTapTimeout() + 80);
+        idle();
+        ui(() -> check(app.patch.value[FizrState.node(app.node,FizrState.LEVEL)] > 70, "Single-tap rail edit"));
+        upperPress("BACK");
+        ui(()->{
             app.toggleMatrixFocus();
             check(control("NODES").isFocused(),"Panel focus");
             panel.navigate(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT));
             check(control("MOTION").isFocused() && control("NODES").isSelected(),"Moving focus lost tab selection");
             app.toggleMatrixFocus();
         });
-        ui(() -> {
-            View rail = control("LEVEL");
-            tap(rail, rail.getWidth() * .82f, rail.getHeight() / 2f, SystemClock.uptimeMillis());
-        });
-        SystemClock.sleep(android.view.ViewConfiguration.getDoubleTapTimeout() + 80);
-        idle();
-        ui(() -> check(app.patch.value[FizrState.node(app.node,FizrState.LEVEL)] > 70, "Single-tap rail edit"));
         press("MOTION");
         ui(() -> sameRow("OFF"));
         press("MIX");
@@ -404,7 +933,7 @@ public final class FizrPanelCheck extends Instrumentation {
             Bitmap frame = bitmap(upper);
             if (frame.getWidth() == 1920 && frame.getHeight() == 1080) {
                 check(frame.getPixel(1560, 41) == FizrStyle.PANEL && frame.getPixel(1559, 41) == FizrStyle.BACK,
-                        "Back button left edge");
+                        "Back button left edge: "+Integer.toHexString(frame.getPixel(1560,41))+" / "+Integer.toHexString(frame.getPixel(1559,41))+" graph="+upper.getWidth()+"x"+upper.getHeight());
                 check(frame.getPixel(1560, 146) == FizrStyle.PANEL && frame.getPixel(1560, 147) == FizrStyle.BACK,
                         "Back button lower edge");
                 check(frame.getPixel(71, 921) == FizrStyle.ACTIVE, "Mute active face");
@@ -473,6 +1002,7 @@ public final class FizrPanelCheck extends Instrumentation {
         ui(() -> check(app.mixSends && app.mixerOpen, "Upper sends shortcut"));
         press("4"); image("sends",panel); image("upper-sends",upper);
         press("FX"); press("DELAY");
+        checkLowerFaderTarget();
         image("delay",panel);
         ui(() -> check(((SeekBar) control("TIME")).getMax() == 1999 && control("FEEDBACK").isEnabled(), "Delay time range"));
         press("REVERB");
@@ -504,6 +1034,12 @@ public final class FizrPanelCheck extends Instrumentation {
         upperPress("REMOVE STEP"); upperPress("CLOSE VIEW");
         press("Previous page of scenes");
         press("Scene 1 copy");
+        ui(() -> {
+            Rect save = bounds(control("SAVE AS")), library = bounds(control("LIBRARY"));
+            Rect fade = bounds((View)control("RECALL FADE").getParent());
+            check(save.top == library.top && save.centerY() >= fade.top && save.centerY() < fade.bottom
+                    && library.right < fade.left, "Scene filing and recall fade belong on one row");
+        });
         image("scenes", panel);
         press("LIBRARY"); dialogClick("SCENE LIBRARY","2   Scene 1 copy"); dialogClick("Scene 1 copy","RENAME"); dialogClick("RENAME SCENE","RENAME"); dialogClick("SCENE LIBRARY","BACK");
         press("SEQUENCE");
@@ -564,10 +1100,23 @@ public final class FizrPanelCheck extends Instrumentation {
         press("FX"); press("CONTROL CLIP"); press("RECORD");
         ui(() -> { check(app.recordClipSlot == app.sceneSlot,"FX record did not return to editor");
                    app.edit(FizrState.CUTOFF, 31, true); });
-        press("NODES"); press("INSERT"); press("8"); press("THROAT");
+        press("NODES"); press("SOUND"); press("8"); press("BROWSE SOUNDS");
+        upperPress("NATURAL RADIO"); upperPress("HISS"); upperPress("LOAD"); press("EDIT N8");
+        final View[] heldEditor={null};
+        ui(()->heldEditor[0]=find(upper,"DRIFT"));
+        upperPress("BACK TO CLIP");
+        ui(()->check(app.controlClipPage && find(upper,"DRIFT")==heldEditor[0],"Clip replaced the sound editor"));
+        upperPress("EDIT CONTROLS");
+        ui(()->check(!app.controlClipPage && find(upper,"DRIFT")==heldEditor[0],"Lost engine on return from clip"));
+        ui(()->{
+            SeekBar rail=(SeekBar)find(upper,"DRIFT");
+            rail.onKeyDown(KeyEvent.KEYCODE_DPAD_RIGHT,new KeyEvent(KeyEvent.ACTION_DOWN,KeyEvent.KEYCODE_DPAD_RIGHT));
+            check(app.selectedClip().lanes.containsKey(FizrState.nature(7,10)),"Upper radio slider missing from recording");
+        });
+        upperPress("BACK"); press("INSERT"); upperPress("THRT");
         ui(() -> app.edit(FizrState.insertMacro(7,4,1), 83,true));
         ui(() -> check(app.selectedClip().lanes.containsKey(FizrState.insertMacro(7,4,1)), "Node 8 vowel recording"));
-        press("ENGINE"); press("FX"); press("DELAY");
+        press("SOUND"); press("FX"); press("DELAY");
         ui(() -> app.edit(FizrState.DELAY_MS, 714, true));
         press("MIX"); press("SENDS"); press("7");
         ui(() -> app.edit(FizrState.VERB_SEND + app.node, 66, true));

@@ -32,28 +32,31 @@ final class FizrDialog extends Dialog {
             }
         };
         panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setBackground(block(owner, BACK, LINE));
-        int pad = dp(owner, 14);
-        panel.setPadding(pad, pad, pad, pad);
-        TextView title = label(owner, headline, HIT, 18);
+        panel.setBackground(PopupInk.frame(owner));
+        int pad = dp(owner, 16);
+        panel.setPadding(pad, dp(owner, 10), pad, dp(owner, 8));
+        TextView title = label(owner, headline, HIT, 16);
         title.setTypeface(mono(owner, true));
         title.setPadding(0, 0, 0, dp(owner, 10));
+        title.setIncludeFontPadding(false);
         title.setAccessibilityHeading(true);
         panel.addView(title);
         View divider = new View(owner);
-        divider.setBackgroundColor(LINE);
-        panel.addView(divider, -1, dp(owner, 1));
+        divider.setBackgroundColor(PopupInk.LINE);
+        panel.addView(divider, -1, PopupInk.hairline(owner));
         ScrollView scroll = new ScrollView(owner);
         body.setPadding(0, dp(owner, 8), 0, dp(owner, 8));
         scroll.addView(body);
         panel.addView(scroll, new LinearLayout.LayoutParams(-1, -2, 1));
         View footerRule = new View(owner);
-        footerRule.setBackgroundColor(LINE);
-        panel.addView(footerRule, -1, dp(owner, 1));
+        footerRule.setBackgroundColor(PopupInk.LINE);
+        panel.addView(footerRule, -1, PopupInk.hairline(owner));
         actions.setPadding(0, dp(owner, 8), 0, 0);
         panel.addView(actions);
         setContentView(panel);
         Window window = getWindow();
+        window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+        window.setDimAmount(.36f);
         window.setBackgroundDrawableResource(android.R.color.transparent);
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
             | WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
@@ -62,6 +65,7 @@ final class FizrDialog extends Dialog {
     void actionButton(String name, boolean primary, Runnable task) {
         Button b = key(owner, name, task);
         menuButton(b, primary);
+        PopupInk.action(b, primary);
         LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(0, -2, 1);
         if (actions.getChildCount() > 0) size.setMarginStart(dp(owner, 6));
         actions.addView(b, size);

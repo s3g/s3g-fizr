@@ -35,9 +35,22 @@
           <a class="figure-link" href="images/scenes.webp"><img src="images/scenes.webp" width="1240" height="1080" alt="First of two scene pages, with the eight scene pads and navigation arrows on the right." loading="lazy" decoding="async"></a>
           <figcaption>Scene 02 is selected. Use the right-hand arrows to look through the library during playback.</figcaption>
         </figure>
-        <p>Set <strong>RECALL FADE</strong> for switches between live scenes. A scene stores its patch, pan positions, delay and reverb sends, and effect settings. During recall, the current <strong>OUTPUT</strong> setting controls the final mix.</p>
+        <p>Set <strong>RECALL FADE</strong> beside <strong>SAVE AS</strong> and <strong>LIBRARY</strong> below the scene pads to control the fade between live scenes. A scene stores its patch, pan positions, delay and reverb sends, and effect settings. During recall, the current <strong>OUTPUT</strong> setting controls the final mix.</p>
 
         <p><strong>LIBRARY</strong> lists saved scenes by slot and name. Select one to recall, rename or delete it. Deletion asks for confirmation and removes that scene’s clip and sequence steps. <strong>LIBRARY → SAVE AS</strong> saves the current working sound and its selected scene’s clip under a new name in a free slot.</p>
+        <h2 id="factory">Factory scenes</h2>
+        <figure class="screen-narrow"><a class="figure-link" href="images/factory-scenes.webp"><img src="images/factory-scenes.webp" alt="Factory scene chooser on Thor with each patch’s signal path and the Add All action." loading="lazy"></a><figcaption>Tap a patch name to add that scene and its recorded gestures to the project.</figcaption></figure>
+        <p>Open <strong>SCENES → LIBRARY → FACTORY</strong> and choose a name, or <strong>ADD ALL</strong> for the collection. FIZR adds editable copies to free slots and opens the library on the first new page. Your current patch keeps playing. Select a copy, choose <strong>RECALL</strong> and press <strong>RUN</strong> to hear its Control Clip. You can change, rename or delete your copies and add fresh ones later. To try the revised inserts in an existing project, add the factory scene again and recall the new copy.</p>
+        <div class="table-scroll"><table class="parameter-table">
+          <thead><tr><th scope="col">Scene</th><th scope="col">Listen for</th><th scope="col">Try in NODES → INSERT</th></tr></thead>
+          <tbody>
+            <tr><td>Packet Division</td><td>N1 PICKUP drives N2 DIVIDER, which pings N3 FISSURE on every third qualified edge. The clip sweeps HOLDOFF from 12 to 120 ms, switching the emphasis from chatter to spaced hits.</td><td>N2 ECHO repeats the divided pulse. A cable from the N2 engine output feeds N3 COMB alongside its WOOL output. Raise ECHO feedback to hear the repeats while the comb keeps the original rhythm.</td></tr>
+            <tr><td>Reflex Loop</td><td>A struck CIRCUIT feeds SHIFT and receives its inverted return. Listen to the pitch settle after each cluster as the clip moves RECOVER.</td><td>N2 FSHFT feeds MDLY in series. The tap between them also feeds PHASE on N1. Adjust FINE on N2 to hear the offset recirculate.</td></tr>
+            <tr><td>Twin Faults</td><td>One PICKUP feeds two FISSURE bodies. N2 gathers fatigue and emphasizes cracks. N6 answers with a longer plate ring and more debris.</td><td>N2 and N6 ring at different COMB tunings. A cable taps N2 after its comb and sends the cracks into N6 ECHO. Change CABLE LEVEL there to vary the answer.</td></tr>
+            <tr><td>Word Exchange</td><td>Two PICKUP nodes exchange patterned packets across the stereo field. One repeats its word while the other changes packet length.</td><td>N2 RELAY opens on packet edges. Its output replaces the input of a fully wet ECHO on N7, giving the repeats their own mixer fader. N6 MDLY colors the other word.</td></tr>
+            <tr><td>Two Stations</td><td>Two BLEED nodes crossfade into one TUNER. Listen for it to catch the other carrier. The clip briefly breaks the lock near the end of each pass.</td><td>N1 and N2 shift in opposite directions. The clip brings up the cable from N2 FSHFT into N3 THRT as the tuner changes stations.</td></tr>
+            <tr><td>Oxide Print</td><td>DAWN feeds REMANENCE. The clip lets a few chirps build an imprint, holds and accents it three times, then releases it to learn the next pass.</td><td>N3 runs THRT → MDLY → ECHO. A quiet cable from N1 feeds the chirps directly into MDLY alongside the shaped imprint.</td></tr>
+          </tbody></table></div>
         <h2 id="sequence">Scene sequence</h2>
         <figure class="screen">
           <a class="figure-link" href="images/sequence.webp">
@@ -54,6 +67,10 @@
         </ol>
         <p>To give a scene more time without restarting its Control Clip, place the same scene in adjacent steps. For example, at 2 Hz, two steps of scene A followed by one of scene B give A one second and B half a second before the sequence loops. Use <strong>Pause</strong> to hold your place. Use <strong>Stop</strong> to hear the patch you were playing before you started the sequence.</p>
         <p>Step rate is in Hz. At 2 Hz, a new step starts every 500 ms. Set the fade to 0 ms for a cut with a brief de-click. Fades can last up to two step periods. The readout shows <strong>CAP</strong> when it reduces a longer requested fade to that limit.</p>
+        <figure class="screen-narrow">
+          <a class="figure-link" href="images/step-fade.webp"><img src="images/step-fade.webp" width="1292" height="543" alt="Step Fade window with the fade into step 1 set to 750 ms." loading="lazy" decoding="async"></a>
+          <figcaption>This 750 ms fade applies when entering step 1, including the return from the last step.</figcaption>
+        </figure>
         <p>Up to three independent feedback networks can sound during overlaps. With the editor closed, the upper patch shows the incoming scene as the previous one tails away. Edit main output or the step rate while the sequence runs. Editing the sounding patch ends the sequence and carries the edit forward.</p>
 
         <h2 id="control-clips">Control clips</h2>
@@ -66,7 +83,7 @@
         <ol>
           <li>Save or recall a scene under <strong>SCENES → LIVE</strong>. Choose <strong>CONTROL CLIP</strong> at the right of the footer. Clip controls open on the lower screen. The upper mixer, pan ring, or other surface stays in place. The footer now reads <strong>BACK</strong>. Each scene has one Control Clip.</li>
           <li>Set <strong>CLIP LENGTH</strong> and tap <strong>RECORD</strong>. If you opened the clip from an editable page, its controls return as recording starts. From Setup or Scenes, choose <strong>EDIT CONTROLS</strong> to return to a parameter editor. Paint or trim a route, adjust a node or motion control, rotate the stereo pan ring, mute a strip, raise a node’s reverb send, or change the delay time.</li>
-          <li>Use <strong>BACK TO CLIP</strong> to check the playhead and <strong>EDIT CONTROLS</strong> to return to the editor. Tap <strong>STOP REC</strong> in the Patch, Nodes, Motion, Mix or FX editor header, or on the clip page, to save the automation. <strong>REWIND</strong> returns a playing clip to its start.</li>
+          <li>Use <strong>BACK TO CLIP</strong> to check the playhead and <strong>EDIT CONTROLS</strong> to return to the editor. In a node’s sound editor, Control Clip opens on the lower screen so you can keep adjusting the engine above. Tap <strong>STOP REC</strong> in the Patch, Nodes, Motion, Mix or FX editor header, or on the clip page, to save the automation. <strong>REWIND</strong> returns a playing clip to its start.</li>
         </ol>
         <figure class="screen">
           <a class="figure-link" href="images/mixer-clip.webp">
@@ -74,6 +91,7 @@
           </a>
           <figcaption>Open MIX, then CONTROL CLIP. Once recording, BACK TO CLIP lets you check the take while you continue moving the upper faders. Move two or more node faders together to record their levels on separate automation lanes.</figcaption>
         </figure>
+        <p>While recording, use <strong>STRIKE</strong> or <strong>FRACTURE</strong> to add a timed event alongside the control movements. Each press records its position and target nodes. Undo Gesture removes the whole press. Insert parameters, bypass and cable levels can also be recorded. Cable endpoints and copy or swap operations are edited with recording stopped. Save the project to keep the events with the scene. The <a href="nodes.html#fracture-relay">Fracture Relay</a> records the nodes you touch, fragment lengths, holds and response or travel changes. Fingers already down when you start recording are captured at tick zero. A recorded hold keeps the relay hopping for the length of the gesture. Playback follows the current wiring, so repatching can change the loop. Older clips still play their recorded fracture pucks and Burst hits.</p>
         <p>A new gesture replaces that control’s previous movement. <strong>UNDO GESTURE</strong>
         reverses the latest gesture during recording. In matrix focus, <kbd>Select</kbd> also
         undoes a gesture. In panel focus, it adjusts or activates the focused control.</p>
@@ -88,6 +106,7 @@
         <h2>On this page</h2>
         <ul>
           <li><a href="#live-scenes">Live scenes</a></li>
+          <li><a href="#factory">Factory scenes</a></li>
           <li><a href="#sequence">Scene sequence</a></li>
           <li><a href="#control-clips">Control clips</a></li>
         </ul>

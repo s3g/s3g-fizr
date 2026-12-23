@@ -22,7 +22,9 @@ The structural failure model and matrix flow functions in `native/s3g` come
 from [s3g-dsp](https://github.com/s3g/s3g-dsp). The frequency shifter in
 `native/fizr_engine.h` adapts the phase splitter from s3g Feedback Shift in the
 same project. The four node inserts in `native/fizr_node_insert.h` adapt the
-Wool, Relay, Phase and Throat processors from its No Input Mixer.
+Wool, Relay, Phase and Throat processors from its No Input Mixer. The cut clocks,
+variable gaps and windowed history splices in `native/fizr_fracture_puck.h`
+adapt the cut-up method from s3g Fissure.
 
 The stereo delay in `native/fizr_send_fx.h` ports the delay return from
 [s3g ROUT](https://github.com/s3g/s3g-rout). The Room and Plate networks in

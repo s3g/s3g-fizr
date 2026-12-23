@@ -24,6 +24,19 @@ final class FizrClipUndo {
         clip.record(parameter, tick, lastTick, previous, value, current::remember);
     }
 
+    boolean hit(FizrClip clip,int event,int tick,int mask) {
+        finishGesture();
+        Gesture gesture=new Gesture();
+        if (!clip.hit(event,tick,mask,gesture::remember)) return false;
+        history.push(gesture);
+        return true;
+    }
+
+    boolean relay(FizrClip clip,int event,int tick,int mask) {
+        if (current == null) current = new Gesture();
+        return clip.hit(event,tick,mask,current::remember);
+    }
+
     void finishGesture() {
         if (current == null) return;
         history.push(current);

@@ -12,6 +12,10 @@ final class FizrScenes {
         FizrDialog dialog = new FizrDialog(app, saveAs ? "SAVE SCENE AS" : save ? "SAVE SCENE" : "RENAME SCENE");
         EditText name = new EditText(app);
         name.setSingleLine(true);
+        name.setBackgroundTintList(null);
+        name.setBackground(PopupInk.field(app));
+        name.setPadding(dp(app, 10), 0, dp(app, 10), 0);
+        name.setMinimumHeight(dp(app, 46));
         name.setTextColor(TEXT);
         name.setTypeface(mono(app, false));
         name.setFilters(new InputFilter[] {new InputFilter.LengthFilter(32)});
@@ -43,6 +47,7 @@ final class FizrScenes {
             manage(app, slot);
         });
         dialog.actionButton("BACK", false, dialog::dismiss);
+        dialog.actionButton("FACTORY", false, ()->{dialog.dismiss(); factory(app);});
         int empty = app.score.firstEmpty();
         if (empty >= 0 && app.score.scenes[app.sceneSlot] != null) {
             dialog.actionButton("SAVE AS", true, () -> {
@@ -53,6 +58,29 @@ final class FizrScenes {
         dialog.show();
     }
 
+    private static void factory(FizrActivity app) {
+        FizrDialog dialog=new FizrDialog(app,"ADD FACTORY SCENES");
+        for(int i=0;i<FizrFactory.NAMES.length;i++) {
+            final int index=i;
+            Button entry=command(app,FizrFactory.NAMES[i]+"   ·   "+FizrFactory.ROUTING[i],()->{
+                app.addFactory(index,index);
+                dialog.dismiss();
+                library(app);
+            });
+            entry.setSingleLine(false);
+            entry.setMinimumHeight(dp(app,ACTION_HEIGHT));
+            entry.setMinHeight(dp(app,ACTION_HEIGHT));
+            dialog.body.addView(entry);
+        }
+        dialog.actionButton("BACK",false,()->{dialog.dismiss();library(app);});
+        dialog.actionButton("ADD ALL",true,()->{
+            app.addFactory(0,FizrFactory.NAMES.length-1);
+            dialog.dismiss();
+            library(app);
+        });
+        dialog.show();
+    }
+
     static void list(FizrActivity app, FizrDialog dialog, int page, int selected, IntConsumer choose) {
         dialog.body.removeAllViews();
         int pages = app.score.scenes.length / FizrScore.PAGE_SIZE;
@@ -60,6 +88,8 @@ final class FizrScenes {
             android.widget.LinearLayout row = new android.widget.LinearLayout(app);
             Button previous = key(app, "‹", () -> list(app, dialog, page - 1, selected, choose));
             Button next = key(app, "›", () -> list(app, dialog, page + 1, selected, choose));
+            PopupInk.action(previous, false);
+            PopupInk.action(next, false);
             previous.setContentDescription("Previous page of scenes");
             next.setContentDescription("Next page of scenes");
             previous.setEnabled(page > 0);
@@ -84,17 +114,23 @@ final class FizrScenes {
         if (empty) dialog.body.addView(label(app, "No saved scenes on this page.", DIM, 14));
     }
 
+    private static Button command(FizrActivity app, String name, Runnable click) {
+        Button button = key(app, name, click);
+        listRow(button, false);
+        return button;
+    }
+
     static void manage(FizrActivity app, int slot) {
         FizrDialog dialog = new FizrDialog(app, app.score.title(slot));
-        dialog.body.addView(key(app, "RECALL", () -> {
+        dialog.body.addView(command(app, "RECALL", () -> {
             dialog.dismiss();
             app.chooseScene(slot);
         }));
-        dialog.body.addView(key(app, "RENAME", () -> {
+        dialog.body.addView(command(app, "RENAME", () -> {
             dialog.dismiss();
             name(app, slot, false);
         }));
-        dialog.body.addView(key(app, "DELETE", () -> {
+        dialog.body.addView(command(app, "DELETE", () -> {
             dialog.dismiss();
             FizrDialog confirm = new FizrDialog(app, "DELETE SCENE");
             confirm.body.addView(

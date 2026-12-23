@@ -67,6 +67,18 @@
         <p>Use <strong>PATCH → ROUTE FADE</strong> to set the time for adding and removing connections. The setting ranges from 0 to 1,000 ms, defaults to 80 ms, and applies to both the signal and its grid or wire animation. FIZR remembers it across projects and app launches.</p>
         <p><strong>RND</strong> draws a new network and changes the node engines, levels, drive, tuning, and color. The main output, regeneration, and motion settings carry through. <strong>UNDO RND</strong> restores the patch you had before that randomization. Both use Route Fade for the new routes, removed routes, and gain or modulation changes on existing routes.</p>
 
+        <h2 id="structure">Choose a patch structure</h2>
+        <p>Open <strong>PATCH → STRUCTURE</strong> to change the wiring while keeping the node sounds and mixer settings. <strong>ISLANDS</strong> gives each node a self-loop. <strong>PAIRS</strong> links neighbors in twos. <strong>HUB</strong> connects the selected node to all seven others. <strong>CLUSTERS</strong> makes two rings of four with weaker links between them.</p>
+        <p>At 100% <strong>AMOUNT</strong>, <strong>APPLY</strong> sets the route gains to the chosen structure. At 50%, it moves each gain halfway from its current value. Use <strong>UNDO</strong> to restore the previous gains. Wires you have since edited by hand keep those edits.</p>
+
+        <h2 id="internal-return">Send an effect back into the patch</h2>
+        <p>Under <strong>PATCH → RETURN</strong>, select a source node using the numbered tabs. The next row follows the signal from left to right. Raise <strong>NODE SEND</strong>, choose <strong>RETURN TO</strong> for the receiving node, then bring <strong>RETURN GAIN</strong> up from zero. A negative return reverses polarity. Each of the eight nodes has its own send into this one shared processor and destination.</p>
+        <figure class="screen">
+          <a class="figure-link" href="images/internal-return.webp"><img src="images/internal-return.webp" width="1240" height="1080" alt="Patch Return with the source send, receiving node and return gain on one row and Throat controls below." loading="lazy" decoding="async"></a>
+          <figcaption>The numbered tabs choose the source. RETURN TO sets the destination shared by all eight sends.</figcaption>
+        </figure>
+        <p>Try sending node 1 through <strong>THROAT</strong> into node 2. Strike node 1 and listen to node 2 while changing VOWEL. You can mute node 1 in the mixer and still hear it excite node 2. This bus takes its signal after the node’s insert chain and <a href="nodes.html#fracture-relay">Fracture Relay</a>, before the stereo fader and pan. Both the matrix wires and the internal FX send carry the cut, repeated or reversed signal. The delay and reverb sends under <strong>MIX</strong> return to the stereo output.</p>
+
         <h2 id="motion">Motion</h2>
         <p>Set <strong>DEPTH</strong> for the whole field and <strong>ROUTE MOD</strong> for the selected route. Positive values follow the field and negative values invert its movement. <strong>OFF</strong> lets the saved gain set each route directly.</p>
         <div class="table-scroll">
@@ -85,6 +97,10 @@
           <li><strong>GATE</strong> switches between strong and weak routing. At full depth and modulation it can close a route.</li>
         </ul>
         <p><strong>RATE ×1</strong> goes from 0.03125 to 8 Hz. <strong>RATE ×8</strong> extends that range to 0.25 through 64 Hz. Use <strong>HOLD</strong> to freeze the field at its current position.</p>
+        <h2 id="react">Make wires react to sound</h2>
+        <p>Choose <strong>MOTION → REACT</strong>. <strong>FOLLOW</strong> opens a wire as its source gets louder. <strong>AVOID</strong> reduces the signal entering a busy destination. <strong>EDGE</strong> briefly opens outgoing wires when their source crosses the detector threshold. Turn up <strong>DEPTH</strong> to hear more of the reaction. REACT works with FIELD set to OFF and can also shape an active field.</p>
+        <p>Start with a wire from node 1 to node 2. Choose EDGE, raise DEPTH, and strike node 1. Lower THRESHOLD until lighter hits open the wire. ATTACK sets how quickly the detector responds and RELEASE controls how long it takes to settle. Watch the wire in <strong>WIRES → MOD</strong> to see its effective strength.</p>
+
         <nav class="chapter-nav" aria-label="Adjacent chapters">
           <a href="interface.html" rel="prev">← Interface</a>
           <a href="nodes.html" rel="next">Nodes →</a>
@@ -97,7 +113,10 @@
           <li><a href="#xy-pad">XY pad</a></li>
           <li><a href="#wires">Wires</a></li>
           <li><a href="#route-fade">Route Fade and randomization</a></li>
+          <li><a href="#structure">Patch structure</a></li>
+          <li><a href="#internal-return">Internal FX return</a></li>
           <li><a href="#motion">Motion</a></li>
+          <li><a href="#react">Reactive wires</a></li>
         </ul>
       </nav>
     </div>

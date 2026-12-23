@@ -121,13 +121,12 @@ final class FizrFiles {
     private void showWebTransfer() {
         FizrDialog dialog = new FizrDialog(owner, "WI-FI FILE SHARING");
         transferDialog = dialog;
-        transferText(dialog.body, transfer.url(), TEXT);
-        transferText(dialog.body, "PAIRING CODE    " + transfer.code, HIT);
-        dialog.actionButton("DONE", false, dialog::dismiss);
+        dialog.body.addView(PopupInk.sharingDetails(owner, mono(owner, false), transfer.url(), transfer.code));
         dialog.actionButton("STOP SHARING", false, () -> {
             stopWebTransfer();
             owner.fileControlsChanged();
         });
+        dialog.actionButton("DONE", true, dialog::dismiss);
         dialog.show();
     }
 
@@ -175,8 +174,8 @@ final class FizrFiles {
     private void showUsb() {
         FizrDialog dialog = new FizrDialog(owner, "USB FINDER");
         transferText(dialog.body, "On your Mac, open Mount FIZR.command. Eject s3g FIZR in Finder when finished.", TEXT);
-        dialog.actionButton("DONE", false, dialog::dismiss);
         dialog.actionButton("STOP SHARING", false, () -> { stopUsbShare(); dialog.dismiss(); });
+        dialog.actionButton("DONE", true, dialog::dismiss);
         dialog.show();
     }
 
@@ -228,6 +227,9 @@ final class FizrFiles {
         LinearLayout content = dialog.body;
         EditText name = new EditText(owner);
         name.setSingleLine(true);
+        name.setBackgroundTintList(null);
+        name.setBackground(PopupInk.field(owner));
+        name.setPadding(dp(owner, 10), 0, dp(owner, 10), 0);
         name.setTypeface(mono(owner, false));
         name.setTextColor(TEXT);
         name.setText("FIZR-" + new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(new Date()));

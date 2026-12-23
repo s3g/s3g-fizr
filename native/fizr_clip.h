@@ -11,6 +11,7 @@ namespace fizr {
 inline constexpr int ClipTicks = 4096, ClipPoints = 2048, ClipPacketSize = 2 + ClipPoints * 3;
 using ClipPacket = std::array<float, ClipPacketSize>;
 
+static_assert(Parameters<StrikeEvent);
 class ControlClip {
 public:
     void load(const ClipPacket& packet, unsigned version) {
@@ -19,20 +20,37 @@ public:
         lanes_.clear();
         int previous = -1;
         const int count = static_cast<int>(packet[1]);
-        points_.resize(count);
+        events_.clear(); points_.clear();
+        points_.reserve(count);
         for (int i = 0; i < count; ++i) {
             const int offset = 2 + i * 3;
             const int parameter = static_cast<int>(packet[offset]);
+            if (clipEvent(parameter)) {
+                events_.push_back({static_cast<int>(packet[offset+1]),parameter,static_cast<unsigned>(packet[offset+2])});
+                continue;
+            }
+            const int point=static_cast<int>(points_.size());
             if (parameter != previous) {
-                lanes_.push_back({parameter, i, i});
+                lanes_.push_back({parameter, point, point});
                 previous = parameter;
             }
-            lanes_.back().end = i + 1;
-            points_[i] = {static_cast<int>(packet[offset + 1]), packet[offset + 2]};
+            lanes_.back().end = point + 1;
+            points_.push_back({static_cast<int>(packet[offset + 1]), packet[offset + 2]});
         }
+        std::sort(events_.begin(),events_.end(),[](const Event& a,const Event& b){return a.tick<b.tick;});
     }
 
-    bool active() const noexcept { return !lanes_.empty(); }
+    // Dispatch once at its sample boundary. Chunking, wrap and pause use the deck's own cursor.
+    int playEvents(Engine& engine,int frame,int period,int count, unsigned heldOrigins=0) const noexcept {
+        const auto at=[period](int tick){return int(int64_t(tick)*period/ClipTicks);};
+        auto e=std::lower_bound(events_.begin(),events_.end(),frame,[&](const Event& x,int f){return at(x.tick)<f;});
+        for (;e!=events_.end() && at(e->tick)==frame;++e) {
+            engine.gesture(e->kind, relayEvent(e->kind) ? e->mask & ~heldOrigins : e->mask);
+        }
+        return e==events_.end()?count:std::min(count,at(e->tick)-frame);
+    }
+
+    bool active() const noexcept { return !lanes_.empty() || !events_.empty(); }
     unsigned version() const noexcept { return version_; }
 
     int frames(int rate) const noexcept {
@@ -63,6 +81,21 @@ public:
 
 private:
     static bool discrete(int param) noexcept {
+        if (param >= BayWires) return (param-BayWires)%3!=1;
+        if (param >= BayFx) return false;
+        if (param >= BayOffset) return (param-BayOffset)%NodeInsert::Stride<=NodeInsert::Bypass;
+        if (param >= ExtraOffset) { int field=(param-ExtraOffset)%ExtraStride; return field==Word || field==Divide; }
+        if (param >= RadioOffset) return false;
+        if (param >= RelayMode) return param != RelayDelay;
+        if (param >= PuckRate) return param == PuckMask || param == PuckTouch;
+        if(param>=BusInsert) return discrete(InsertOffset+param-BusInsert);
+        if(param>=React) {
+            if(param>=Detail && param<BusSend) {
+                int f=(param-Detail)%DetailStride;
+                return f==FissureFree || f==BodyType || f==ShiftFree || f==Armed;
+            }
+            return param==React || param==BusDest;
+        }
         if (param >= InsertOffset) {
             const int field = (param - InsertOffset) % NodeInsert::Stride;
             return field == NodeInsert::Kind || field == NodeInsert::Bypass;
@@ -71,6 +104,8 @@ private:
             || (param >= Shape && param <= Filter && param != PanRotation);
     }
 
+    struct Event { int tick,kind; unsigned mask; };
+    std::vector<Event> events_;
     struct Point { int tick; float value; };
     struct Lane { int parameter, first, end; };
     std::vector<Point> points_;

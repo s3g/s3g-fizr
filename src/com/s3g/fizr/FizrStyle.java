@@ -193,13 +193,9 @@ final class FizrStyle {
         b.setPaddingRelative(dp(c, 12), 0, dp(c, 12), 0);
         b.setMinHeight(dp(c, MENU_HEIGHT));
         b.setMinimumHeight(dp(c, MENU_HEIGHT));
-        StateListDrawable states = new StateListDrawable();
-        states.addState(new int[]{android.R.attr.state_pressed}, new ColorDrawable(ACTIVE));
-        states.addState(new int[]{android.R.attr.state_focused}, block(c, selected ? ACTIVE : PANEL, HIT));
-        states.addState(new int[]{android.R.attr.state_selected}, block(c, ACTIVE, HIT));
-        states.addState(new int[0], new ColorDrawable(PANEL));
-        b.setBackground(states);
-        b.setTextColor(colors(TEXT));
+        b.setBackground(PopupInk.row(c));
+        b.setActivated(selected);
+        b.setTextColor(colors(selected ? HIT : TEXT));
         b.setSelected(selected);
     }
 

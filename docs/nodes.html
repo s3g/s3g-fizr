@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Node engines · s3g FIZR manual</title>
-    <meta name="description" content="Circuit, Fissure, Shift, and Ring in the s3g FIZR feedback network.">
+    <meta name="description" content="Patch Circuit, Fissure, Shift, Ring, Pickup, VLF, Bleed, Dawn and Hiss into the s3g FIZR feedback network.">
     <link rel="stylesheet" href="assets/styles.css">
     <script src="assets/lightbox.js" defer></script>
   </head>
@@ -31,18 +31,25 @@
         <h2 id="node-controls">Node controls</h2>
         <figure class="screen">
           <a class="figure-link" href="images/node.webp">
-            <img src="images/node.webp" width="1240" height="1080" alt="NODES page showing eight node selectors, the four engine choices, and Level, Drive, Tune, and Color controls." loading="lazy" decoding="async">
+            <img src="images/node.webp" width="1240" height="1080" alt="NODES page showing eight node selectors with Edit N1 and Browse Sounds below." loading="lazy" decoding="async">
           </a>
           <figcaption>The NODES page edits the selected destination node.</figcaption>
         </figure>
-        <p>Choose a node on the lower <strong>NODES</strong> page or tap a route arriving at it. Choose <strong>ENGINE</strong> to edit the four voice controls or <strong>INSERT</strong> to process its output.</p>
+        <p>Choose a node on the lower <strong>NODES</strong> page or tap a route arriving at it. Under <strong>SOUND</strong>, tap <strong>BROWSE SOUNDS</strong>. On the upper screen, choose Network, Electrical or Natural Radio, select an engine, then tap <strong>LOAD</strong> to assign it to the selected node. Load returns to the performance surface. Back cancels the selection. With the controller, use the shoulder buttons to switch families, the D-pad to highlight an engine and A to load it. Loading changes the engine and retains the node’s routing, mixer level and stored controls.</p>
+        <figure class="screen"><a class="figure-link" href="images/sound-browser.webp"><img src="images/sound-browser.webp" width="1920" height="1080" alt="Upper sound browser with the Natural Radio family open and Dawn selected for node 2." loading="lazy"></a><figcaption>The heading identifies the target node and its current engine. The highlighted choice takes effect when you tap LOAD.</figcaption></figure>
+        <p>Tap <strong>EDIT N2</strong> to open node 2’s assigned engine. The number follows the selected node. Tap another node on the lower screen to edit its sound in place. The upper header identifies the node and engine. Its four-column grid keeps the common controls in the same positions across engines.</p>
+        <p>Drag a rail to set a value, or drag the label or value sideways for a relative adjustment. Double-tap to restore its default. With the D-pad, select a field and press Select or A to adjust it. Left and Right make fine changes, Up and Down make larger changes. <strong>RESET</strong> or Y restores the selected field. <strong>STRIKE</strong> or X plays the node through its current connections. A strike during Control Clip recording becomes a clip event.</p>
+        <p>Use <strong>CONTROL CLIP</strong> beside Back to open the recorder on the lower screen. Tap <strong>RECORD</strong> in a saved scene, move the upper engine controls, then tap <strong>STOP REC</strong> in the header. <strong>BACK TO CLIP</strong> reopens the recorder during a take. The editor stays on the selected node. <strong>BACK</strong> closes the editor. Use the lower <strong>INSERT</strong> tab to open the eight-node effect patchbay.</p>
+        <p>To put the same sound on several nodes, open <strong>COPY TO…</strong> in Browse Sounds or the node editor. The heading names the source node and its assigned engine. In Browse Sounds, use LOAD first if you want to copy the highlighted engine. Tap destination numbers in <strong>PASTE</strong> for exact copies or <strong>PASTE WITH VARIATION</strong> for a fresh variation on each tap. You can fill several nodes before pressing <strong>DONE</strong>.</p>
+        <figure class="screen"><a class="figure-link" href="images/sound-copy.webp"><img src="images/sound-copy.webp" width="1920" height="1080" alt="Copy To for Dawn on node 2, with separate destination rows for exact copies and variations." loading="lazy"></a><figcaption>Variation range starts at 8%. Set it from 1–25% of each active sound slider’s travel. Double-tap the range slider to return to 8%.</figcaption></figure>
+        <p>Each copy carries the engine, drive, tune, color and engine-specific controls. Variations preserve choices such as LINKED and PLATE. Each destination keeps its own mixer level, pan, sends, insert chain and matrix connections, so you can hear the same sound in different parts of the network.</p>
         <div class="table-scroll">
         <table class="parameter-table">
           <thead><tr><th scope="col">Control</th><th scope="col">What it changes</th></tr></thead>
           <tbody>
             <tr><td>LEVEL</td><td>How much of the node reaches the stereo mix. Turn it down to hear its influence through other nodes.</td></tr>
             <tr><td>DRIVE</td><td>How hard the engine drives its nonlinear stage. Higher values bring the signal into saturation sooner.</td></tr>
-            <tr><td>TUNE</td><td>The body resonance on Circuit and Fissure, and the shift or modulation rate on Shift and Ring.</td></tr>
+            <tr><td>TUNE</td><td>The body resonance on Circuit and Fissure, the shift or modulation rate on Shift and Ring, the packet clock on Pickup, the whistle register on VLF, the carrier pitch on Bleed, the chirp register on Dawn, and the band center on Hiss. On Divider it pitches the output pulse, on Tuner it sets the search center, and on Remanence it transposes the analysis and playback bands.</td></tr>
             <tr><td>COLOR</td><td>The brightness and internal decay of the voice. On Fissure it also affects the resonant and material behavior.</td></tr>
           </tbody>
         </table>
@@ -56,34 +63,89 @@
         <p>A resonant body coupled to a structural failure model. Feedback pressure drives crackles, snaps, and material impacts. <strong>FRACTURE</strong> forces a crack on the selected Fissure node, and the result travels through any routes leaving it.</p>
         <p>Feed a Circuit into Fissure. Raise Drive until the body starts to break up, then change Tune to move between lower hinge-like responses and brighter plate-like ruptures.</p>
 
+        <p>Raise <strong>FATIGUE</strong> to let repeated small loads accumulate. <strong>RECOVERY</strong> lets accumulated fatigue dissipate more quickly as you turn it up. <strong>DEBRIS</strong> balances the sharp crack against falling and impact sounds. Try different settings on two bodies fed by the same wire.</p>
         <h2 id="shift">Shift</h2>
         <p>A single-sideband frequency shifter. Each trip through the node moves the signal in frequency. Positive and negative Tune values choose the direction, and larger magnitudes increase the shift. In a feedback loop, repeated shifts can build from slow beating to bright metallic bands.</p>
         <p>Try two Shift nodes with opposing Tune values. Feed one into the other, then vary the return gain. The <a href="mix.html#analysis">spectrogram</a> shows how the sidebands spread and fold back into the network.</p>
 
+        <p><strong>REFLEX</strong> bends the shift further in its current direction as the incoming or circulating signal builds. <strong>RECOVER</strong> sets the time it takes to settle back. At zero Reflex the base shift stays steady. Both controls work in Linked and Independent.</p>
         <h2 id="ring">Ring</h2>
         <p>A ring modulator that multiplies the signal by an internal oscillator and creates sidebands around it. Tune changes the oscillator rate. Slow rates make the feedback pulse, and faster rates produce inharmonic edges.</p>
         <p>Route a sustained Circuit into Ring. Compare the sound as you raise Ring’s Level, then take Level down and route Ring back into the Circuit to hear the modulation inside the loop.</p>
 
-        <h2 id="inserts">Node inserts</h2>
-        <p>Open <strong>NODES → INSERT</strong>, select a node, and choose its processor. The processed sound goes to every outgoing wire, including a wire back to the same node. It also feeds the node’s mixer strip and its delay and reverb sends. Select another node to edit its insert while keeping the same upper view.</p>
-        <figure class="screen">
-          <a class="figure-link" href="images/node-insert.webp">
-            <img src="images/node-insert.webp" width="1240" height="1080" alt="Node 3 with THROAT selected and its Mix, Vowel, Shift and Trim controls visible." loading="lazy" decoding="async">
-          </a>
-          <figcaption>On node 3, VOWEL and SHIFT shape both the output and every wire leaving the node.</figcaption>
-        </figure>
+        <h2 id="radio">Radio engines</h2>
+        <p>These engines synthesize natural radio and electrical interference. Solo a node on the mixer and press <strong>RUN</strong> to hear it on its own, then patch a wire into it to hear how it responds. Its output can feed other nodes, the internal return and the sends. Open <strong>NODES → SOUND → EDIT N1</strong> (for node 1) to adjust the engine.</p>
+        <div class="table-scroll"><table class="parameter-table">
+          <thead><tr><th scope="col">Engine</th><th scope="col">Controls and playing technique</th></tr></thead>
+          <tbody>
+            <tr><td>PICKUP</td><td><strong>BUZZ</strong> brings up the electrical hum and its harmonics. <strong>PACKETS</strong> makes irregular bursts of clock chatter louder and more frequent. Lower BUZZ and turn TUNE to hear the clock within each burst. <strong>ARC</strong> adds a short electrical rasp to each packet or incoming edge. Set <strong>PACKET LENGTH</strong> for the decay in milliseconds. <strong>WORD</strong> chooses a clock pattern. Raise <strong>REPEAT</strong> to keep the same pattern across successive packets. NOISE with zero REPEAT gives the original irregular bit stream. STRIKE opens a packet and FRACTURE adds a stronger burst of static.</td></tr>
+            <tr><td>VLF</td><td><strong>SFERICS</strong> sets the density and strength of short atmospheric ticks. <strong>DISPERSION</strong> stretches the downward whistle after an event. Set SFERICS to zero to trigger whistles yourself with STRIKE or an incoming transient. <strong>TWEEK</strong> adds a short metallic ping to the impulse, independently of the longer whistle. FRACTURE starts a stronger sweep.</td></tr>
+            <tr><td>BLEED</td><td><strong>SPREAD</strong> separates two carriers, moving from slow beating to an audible difference tone. <strong>FADING</strong> lets one carrier swell as the other recedes. Sweep TUNE while feeding another node into BLEED to hear it modulate the reception. <strong>OVERLOAD</strong> blends in a saturating detector that responds to competing carriers and incoming audio. FRACTURE briefly pulls the carriers into static.</td></tr>
+            <tr><td>DAWN</td><td><strong>ACTIVITY</strong> sets spontaneous chirp density. <strong>RISE</strong> lengthens each upward sweep and increases its span. <strong>TRAIN</strong> adds up to three replies. <strong>SCATTER</strong> varies the starting pitch between calls. Turn ACTIVITY down to play phrases with STRIKE, FRACTURE or transients on an incoming wire.</td></tr>
+            <tr><td>HISS</td><td><strong>WIDTH</strong> opens the noise band around TUNE. <strong>SWELL</strong> adds slow changes in level, <strong>GRIT</strong> brings out sharp grains, and <strong>DRIFT</strong> moves the band center. Feed another node into HISS to hear its signal in the band. STRIKE adds a short broadband accent.</td></tr>
+        </tbody></table></div>
+        <figure class="screen"><a class="figure-link" href="images/sound-editor.webp"><img src="images/sound-editor.webp" width="1920" height="1080" alt="Dawn editor showing level, drive, tuning and color above its four chirp controls." loading="lazy"></a><figcaption>DAWN can play on its own, or respond to the transients arriving from another node.</figcaption></figure>
+        <p><strong>Try a two-node receiver.</strong> Select PICKUP on node 1 and VLF on node 2. Lower BUZZ, raise PACKETS, and draw a positive wire from 1 to 2. On VLF, lower SFERICS and raise DISPERSION. Turn down node 1’s mixer level to hear the whistles its packets trigger in node 2.</p>
+        <p><strong>Try a triggered chorus.</strong> Patch VLF into DAWN. On VLF, raise SFERICS for more triggers. On DAWN, turn ACTIVITY to zero, raise TRAIN and use SCATTER to separate the replies in pitch. Add a quiet HISS node for a continuous background.</p>
+        <p>The listening references include Renato Romero’s <em>Radio Nature</em>, his Explorer E202 field notes, and Whitham Reeve’s illustrated book review. The FIZR sounds are synthesized interpretations. <a href="https://ukraa.com/store/categories/books/radio-nature">Book description</a> · <a href="https://www.transkommunikation.ch/dateien/schaltungen/diverse_tbs_schaltungen/explorer-e202.pdf">Romero’s receiver notes</a> · <a href="https://www.reeve.com/Documents/Book%20Reviews/Reeve_BookReview_RadioNature.pdf">Illustrated review</a></p>
+        <h2 id="wire-engines">Divider, Tuner and Remanence</h2>
+        <figure class="screen"><a class="figure-link" href="images/divider.webp"><img src="images/divider.webp" width="1920" height="1080" alt="Divider node editor on Thor with threshold, division, holdoff and pulse width below the common controls." loading="lazy"></a><figcaption>Set the count with DIVIDE. To count packets instead of individual peaks, increase HOLDOFF.</figcaption></figure>
+        <p>Use these engines on the receiving end of a wire. A source with its mixer LEVEL at zero can still drive all three.</p>
+        <div class="table-scroll"><table class="parameter-table">
+          <thead><tr><th scope="col">Engine and family</th><th scope="col">How to play it</th></tr></thead>
+          <tbody>
+            <tr><td>DIVIDER<br>Network</td><td>Feed a pulse or a noisy packet into the node. <strong>THRESHOLD</strong> sets which positive edges count. <strong>DIVIDE</strong> emits a pitched pulse on every first through sixteenth edge. Increase <strong>HOLDOFF</strong> to count separate bursts and <strong>WIDTH</strong> to lengthen the output pulse. STRIKE advances the count. FRACTURE puts the next edge on the downbeat.</td></tr>
+            <tr><td>TUNER<br>Electrical</td><td>Start with BLEED wired in. Set TUNE near its carrier, widen <strong>CAPTURE RANGE</strong> until it catches, then use <strong>PULL</strong> to adjust how quickly it follows pitch. <strong>HOLD</strong> keeps the last pitch for a time after the carrier drops. <strong>DRIFT</strong> sets how far the quiet searching tone wanders. STRIKE accents the tone. FRACTURE releases the lock so the tuner can search again.</td></tr>
+            <tr><td>REMANENCE<br>Network</td><td>Feed in a changing sound. Eight bands learn its energy, then resound at their own pitches. <strong>IMPRINT</strong> controls how quickly the bands pick up new energy, <strong>DECAY</strong> how long it lingers, and <strong>SPREAD</strong> the spacing of their pitches. STRIKE holds and accents the current spectrum. Strike again to replay the accent. FRACTURE resumes learning. Raise <strong>ERASE</strong> to drain the bands, including a held imprint. The scene stores these settings and its clip gestures. The imprint forms again from the live network.</td></tr>
+          </tbody></table></div>
+        <p>The <a href="scenes.html#factory">factory scenes</a> include a working patch for each of these engines.</p>
+        <h2 id="detail">Independent engine controls</h2>
+        <p><strong>NODES → SOUND → EDIT N1</strong> (for node 1) opens on <strong>LINKED</strong> for existing Fissure, Shift and Ring sounds. Choose <strong>INDEPENDENT</strong> to separate the following controls. Fissure places HINGE and PLATE beside the link controls so its decay, strike and fatigue settings fit together. You can switch back to LINKED to compare.</p>
+        <div class="table-scroll"><table class="parameter-table">
+          <thead><tr><th scope="col">Engine</th><th scope="col">What to try</th></tr></thead>
+          <tbody>
+            <tr><td>FISSURE</td><td>Pick HINGE or PLATE and change TUNE while keeping that material. DECAY sets the resonant tail from 20 ms to 2 s. HARDNESS changes the character of a break, and SENSITIVITY sets how strongly the body responds to incoming signal.</td></tr>
+            <tr><td>SHIFT / RING</td><td>Dial in SHIFT or CARRIER in hertz, with fine adjustment around zero and a range of −6 to +6 kHz. BODY sets the internal delay and LOCAL REGEN feeds it back. Start with a small shift and raise LOCAL REGEN to hear successive passes.</td></tr>
+          </tbody>
+        </table></div>
+
+        <h2 id="inserts">Insert patchbay</h2>
+        <p>Open <strong>NODES → INSERT</strong>. Each upper-screen row starts at a node engine and passes through slots A, B and C before returning to Fracture Relay, the matrix wires and the mixer. Tap a module, then choose an effect along the bottom of the upper screen. Adjust its parameters on the lower screen. The same effect can occupy several slots with independent settings. With upper focus, the D-pad selects a node vertically and slot horizontally. Press A to focus the lower controls.</p>
+        <figure class="screen"><a class="figure-link" href="images/insert-bay.webp"><img src="images/insert-bay.webp" width="1920" height="1080" alt="Eight insert chains, with a cable from node 3 into a Comb on node 5." loading="lazy"></a><figcaption>Each round jack taps the signal at that point. Tap the rectangular module to edit its sound.</figcaption></figure>
+        <figure class="screen"><a class="figure-link" href="images/node-insert.webp"><img src="images/node-insert.webp" width="1240" height="1080" alt="Lower controls for Comb in node 5 slot A." loading="lazy"></a><figcaption>Tap a slot on either screen. Its controls appear below.</figcaption></figure>
+        <p>Tap a source jack, then a destination jack, or drag between them. A jack accepts one extra cable and can feed several destinations. The lower screen shows <strong>CABLE LEVEL</strong>. <strong>ADD</strong> mixes the incoming cable into the local signal. <strong>REPLACE</strong> uses the cable alone. To disconnect a cable, tap its filled destination jack and press <strong>UNPATCH</strong> on the lower screen. Other cables from the same source keep playing. Press <strong>MODULE</strong> to return to the processor. <strong>DONE</strong> cancels a pending connection or finishes copying.</p>
+        <p>A cable can feed a slot back into itself or close a loop across nodes. If <strong>REPLACE</strong> would disconnect the loop from every engine, the patchbay keeps the local input audible and marks the destination with an amber ring. A sustained overload fades out the offending feedback return. Its cable turns red, the jack shows a cross and the display reads <strong>LOOP MUTED</strong>. The transport and other nodes keep playing. To try the loop again, select the marked destination, lower <strong>CABLE LEVEL</strong> to zero, then raise it gradually. <strong>UNPATCH</strong> also clears the guard.</p>
+        <p>Select a module, choose <strong>COPY SLOT</strong> or <strong>COPY ROW</strong>, and tap one or more destinations. <strong>SWAP</strong> exchanges the selected module with the next one you tap. Settings travel with the processors. Cables and Control Clip lanes stay at their jacks and slot addresses.</p>
         <div class="table-scroll"><table class="parameter-table">
           <thead><tr><th scope="col">Processor</th><th scope="col">Controls</th><th scope="col">Playing it</th></tr></thead>
           <tbody>
+            <tr><td>ECHO</td><td>TIME · FEEDBACK · DAMP · MIX</td><td>Repeat a strike at 1–1,000 ms. Use 100% MIX to send only repeats across a cable.</td></tr>
+            <tr><td>COMB</td><td>TUNE · DECAY · DAMP · MIX</td><td>Turn a short impulse into a pitched resonance. TUNE sets the frequency and DECAY the nominal decay time.</td></tr>
+            <tr><td>MDLY (modulated delay)</td><td>BASE · RATE · DEPTH · FEEDBACK · MIX</td><td>Modulate a short delay for drift, chorus or flange. Raise FEEDBACK for a more pronounced sweep.</td></tr>
+            <tr><td>FSHFT (frequency shifter)</td><td>SHIFT · FINE · MIX</td><td>Move each frequency by the same number of hertz. Small offsets accumulate on a return loop. FINE adjusts in hundredths of a hertz.</td></tr>
             <tr><td>WOOL</td><td>DRIVE · TONE · MIX</td><td>Two saturation stages round a loud strike and bring out harmonics. TONE balances the body and edge. MIX blends in the result.</td></tr>
             <tr><td>RELAY</td><td>THRESH · RESPONSE · CHATTER</td><td>A gate follows the node’s recent level. Raise THRESH to admit stronger peaks, raise RESPONSE to open and close faster, and add CHATTER for contact-like flutter.</td></tr>
             <tr><td>PHASE</td><td>DEPTH · RATE · CENTER</td><td>A four-stage phaser sweeps through the node. Change RATE for the sweep speed and CENTER for its frequency range.</td></tr>
-            <tr><td>THROAT</td><td>MIX · VOWEL · SHIFT</td><td>Two formant bands shape the sound. VOWEL changes their spacing and SHIFT moves both bands up or down.</td></tr>
+            <tr><td>THRT (Throat)</td><td>MIX · VOWEL · SHIFT</td><td>Two formant bands shape the sound. VOWEL changes their spacing and SHIFT moves both bands up or down.</td></tr>
           </tbody>
         </table></div>
-        <p><strong>TRIM</strong> adjusts the processed node from −24 to +6 dB, including what it sends back through the wires. Use the engine’s <strong>LEVEL</strong> to adjust only what reaches the mix and sends. <strong>BYPASS</strong> lets you compare with the dry engine. Choose <strong>OFF</strong> for a dry node. Each processor remembers its own knob settings when you switch types.</p>
-        <p>Scenes store all eight inserts. Record a <a href="scenes.html">Control Clip</a> while moving an insert control to replay the gesture on that node. Each processor has separate automation for its three sound controls. TRIM and BYPASS apply to the node’s slot.</p>
-        <p>Try RELAY on node 2 and THROAT on node 5. Draw a wire from 2 to 5 and strike node 2. Lower node 2’s mixer LEVEL to hear the gated pulses entirely through THROAT. Draw a return wire from 5 to 2 and sweep THRESH to change how the loop opens and closes.</p>
+        <p><strong>TRIM</strong> sets each slot’s output from −24 to +6 dB. BYPASS passes the input while retaining the effect. OFF leaves a slot empty. Each type remembers its settings in that slot. On Pause, delay tails decay through their downstream effects. Feedback cables stop recirculating. Panic clears the effect histories.</p>
+        <p>Try RELAY followed by ECHO on a Pickup node, and COMB on another node. Patch the jack between RELAY and ECHO into COMB. Turn up ECHO feedback: the comb still receives individual clicks. Move the cable source to the jack after ECHO and the repeats excite the comb as well.</p>
+        <p>Scenes and projects save all 24 slots and the cables. <a href="scenes.html#control-clips">Control Clips</a> record insert controls and cable levels. Earlier inserts and their automation open in slot A. The older Node Memory page is retired; saved CUT ARMED events are silent. Fracture Relay still captures live fragments.</p>
+
+        <h2 id="fracture-relay"><span id="fracture-pucks"></span>Play the Fracture Relay</h2>
+        <p>Tap <strong>RELAY</strong> in the surface row, or hold the footer’s <strong>FRACTURE</strong> button. Each horizontal trace plays one node. Let the patch sound briefly so CATCH and FOLD have audio to draw from. Where you touch sets its fragment length, from 8 ms on the left to 240 ms on the right. A quick tap plays a complete interruption. Keep a finger down to sustain it, sweep across rows for a phrase, or use several fingers to play separate nodes.</p>
+        <table><thead><tr><th>Node response</th><th>What you hear</th></tr></thead><tbody>
+          <tr><th scope="row">GAP</th><td>Silences this node for the selected duration.</td></tr>
+          <tr><th scope="row">CATCH</th><td>Loops the node’s recent audio forward for about two passes. Hold to keep repeating it.</td></tr>
+          <tr><th scope="row">FOLD</th><td>Plays the same fragment backward, with a short crossfade at the loop seam.</td></tr>
+          <tr><th scope="row">PASS</th><td>Leaves the node sounding and passes the trigger along.</td></tr>
+        </tbody></table>
+        <p>Tap the response beside a node number to change it. Choose <strong>TRAVEL → LOCAL</strong> to sustain just the touched node. With one to three hops selected, a tap visits up to that many other nodes. Keep your finger on the trace and the relay keeps traveling past the tap count. Lifting ends the extra hops. Other fingers can keep their own relays running.</p>
+        <p>Travel favors the strongest outgoing gain wire to an unvisited node. A held relay can then follow a return wire to repeat a circuit. At the end of an open chain, it starts again from the held node. A node with only a self-wire stays local. Positive and negative gains count equally, and ties go to the lower node number. Tap <strong>HOP</strong> to set the interval from 8 to 240 ms. You can change it while holding a trace.</p>
+        <figure><a class="figure-link" href="images/fracture-relay.webp"><img src="images/fracture-relay.webp" alt="Eight playable relay traces beside their node responses, with travel and hop time above" width="1920" height="1080" loading="lazy"></a>
+          <figcaption>The traces show recent mixer levels. A vertical mark indicates a touch or clip hit. A mark with a short angled stroke indicates an arrival from another node.</figcaption></figure>
+        <p>Try wiring 1 → 3 → 6. Set their responses to GAP, CATCH and FOLD, choose two hops at 60 ms, then tap node 1. The gap travels as a trigger. Node 3 repeats its own audio and node 6 reverses its own audio. Now hold node 1 to hear the phrase repeat. Add a wire from 6 back to 3 and the held relay can cycle between 3 and 6. Each processed signal also feeds its usual matrix wires and internal FX send, even when its stereo strip is muted. Save the scene to keep response and travel settings. Use a <a href="scenes.html#control-clips">Control Clip</a> to record your performance.</p>
 
         <h2 id="excitation">Strike and Fracture</h2>
         <p><strong>STRIKE</strong> or <kbd>L1</kbd> sends a short burst into the selected node. <strong>FRACTURE</strong> or <kbd>R1</kbd> gives it a stronger hit and triggers a material crack on Fissure. Use a strike to start a quiet loop or to accent one that is already moving.</p>
@@ -100,7 +162,11 @@
           <li><a href="#fissure">Fissure</a></li>
           <li><a href="#shift">Shift</a></li>
           <li><a href="#ring">Ring</a></li>
+          <li><a href="#radio">Radio engines</a></li>
+          <li><a href="#wire-engines">Divider, Tuner and Remanence</a></li>
+          <li><a href="#detail">Independent engine controls</a></li>
           <li><a href="#inserts">Node inserts</a></li>
+          <li><a href="#fracture-relay">Fracture Relay</a></li>
           <li><a href="#excitation">Strike and Fracture</a></li>
         </ul>
       </nav>

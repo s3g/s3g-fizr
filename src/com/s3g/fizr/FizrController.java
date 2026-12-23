@@ -29,17 +29,35 @@ final class FizrController {
         int code = event.getKeyCode();
         boolean down = event.getAction() == ACTION_DOWN;
         boolean first = down && event.getRepeatCount() == 0;
+        if (app.soundClipControls()) return false;
         if (code == KEYCODE_BUTTON_R2) {
             if (first) app.toggleMatrixFocus();
             return true;
         }
         // L3 has no FIZR action. Consume it so Android does not retry it as DPAD_CENTER.
         if (code == KEYCODE_BUTTON_THUMBL) return true;
+        if (app.insertBay!=null && app.matrixFocus) {
+            if (app.controlClipPage) return false;
+            switch(code) {
+                case KEYCODE_DPAD_LEFT: case KEYCODE_DPAD_RIGHT: case KEYCODE_DPAD_UP: case KEYCODE_DPAD_DOWN:
+                    if(down) {
+                        int n=app.node+(code==KEYCODE_DPAD_UP?-1:code==KEYCODE_DPAD_DOWN?1:0);
+                        int s=app.baySlot+(code==KEYCODE_DPAD_LEFT?-1:code==KEYCODE_DPAD_RIGHT?1:0);
+                        app.insertBay.cancelAction();
+                        app.baySelect(Math.max(0,Math.min(7,n)),Math.max(0,Math.min(2,s)),-1);
+                    }
+                    return true;
+                case KEYCODE_BUTTON_A:
+                    if(first) app.toggleMatrixFocus();
+                    return true;
+                case KEYCODE_BUTTON_X: case KEYCODE_BUTTON_Y: case KEYCODE_BUTTON_THUMBR: return true;
+            }
+        }
         if (code == KEYCODE_BUTTON_THUMBR) {
             if (first) app.centerPad();
             return true;
         }
-        if (!app.matrixFocus) return false;
+        if (!app.matrixFocus || (app.relaySurface && !app.mixerOpen)) return false;
         if (app.meterSurface || app.mixerOpen) {
             if (down && (code == KEYCODE_DPAD_LEFT || code == KEYCODE_DPAD_RIGHT)) {
                 if (app.mixerOpen && app.mixSends)
@@ -110,9 +128,9 @@ final class FizrController {
         if (y != hatY && y != 0) hat(y < 0 ? KEYCODE_DPAD_UP : KEYCODE_DPAD_DOWN, panel);
         hatX = x;
         hatY = y;
-        if (!app.matrixFocus) return true;
+        if (!app.matrixFocus || app.soundClipControls()) return true;
 
-        if (app.meterSurface || app.mixerOpen) return true;
+        if (app.insertBay!=null || app.meterSurface || app.mixerOpen || app.relaySurface) return true;
         trimSpeed = velocity(-event.getAxisValue(MotionEvent.AXIS_Y));
         boolean showPad = !app.panVisible();
         gainSpeed = showPad ? velocity(event.getAxisValue(MotionEvent.AXIS_Z)) : 0;
@@ -131,7 +149,7 @@ final class FizrController {
     }
 
     private void hat(int direction, FizrPanel panel) {
-        if (app.matrixFocus) key(new KeyEvent(ACTION_DOWN, direction));
+        if (app.matrixFocus && !app.soundClipControls()) key(new KeyEvent(ACTION_DOWN, direction));
         else if (panel != null) panel.navigate(new KeyEvent(ACTION_DOWN, direction));
     }
 

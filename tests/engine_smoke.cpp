@@ -4,6 +4,7 @@
 
 #include <cassert>
 #include <cstdio>
+#include <fstream>
 
 using namespace fizr;
 
@@ -208,6 +209,47 @@ void checkSendEffects(int rate) {
     }
 }
 
+// A silent gap can be the entire delay time. Output must continue until the
+// circulating signal decays, including repeats beyond the old 50-second cutoff.
+static void checkLongEcho(int rate) {
+    SendEffects fx;
+    fx.prepare(rate);
+    fx.settings(2000,.88f,1,.9f,0,0,120,0,.5f,1,0,true);
+    float peak=0;
+    for(int frame=0;frame<=53*rate;frame++) {
+        float left=0,right=0;
+        fx.process(frame<rate/100 ? .5f : 0.f,0,0,0,left,right);
+        if(frame>51*rate) peak=std::max(peak,std::abs(left));
+    }
+    assert(peak>.005f);
+    fx.reset();
+    fx.settings(190,0,1,.6f,0,0,120,0,.5f,1,0,true);
+    for(int frame=0;frame<3*rate;frame++) {
+        float l=0,r=0; fx.process(frame==0?.5f:0.f,0,0,0,l,r);
+        if(frame==rate/10) assert(fx.ringing());
+    }
+    assert(!fx.ringing());
+}
+static void checkReverbDrain(int rate) {
+    for(int room : {0,1}) {
+        SendEffects tail, reference;
+        for(auto* fx : {&tail,&reference}) {
+            fx->prepare(rate);
+            fx->settings(100,0,0,.5f,0,room,2200,100,.6f,.9f,1,true);
+        }
+        float latePeak=0;
+        for(int i=0;i<8*rate;i++) {
+            // A subaudible input keeps the reference tank running indefinitely.
+            const float input=i<rate/10 ? .4f*std::sin(i*.13f) : 0.f;
+            float l=0,r=0,refL=0,refR=0;
+            tail.process(0,0,input,input,l,r);
+            reference.process(0,0,i<rate/10 ? input : 2.e-9f,input,refL,refR);
+            if(i>rate/2) latePeak=std::max({latePeak,std::abs(l),std::abs(r)});
+            assert(std::abs(refL-l)<.000005f && std::abs(refR-r)<.000005f);
+        }
+        assert(latePeak>.00005f && !tail.ringing());
+    }
+}
 void checkPausedReturns(int rate) {
     for (int effect = 0; effect < 3; ++effect) {
         SceneMixer mixer;
@@ -727,15 +769,852 @@ void checkRandomizedRouteFade(int rate) {
     assert(engine.readout()[route] < -.79f);
 }
 
-int main() {
+void checkNetworkExtensions(int rate) {
+    float peak=0;
+    auto patch=starter();
+    std::fill_n(patch.begin(),Routes,0.f); patch[Shape]=0;
+    patch[Mute]=1; patch[BusSend]=1; patch[BusDest]=2; patch[BusInsert]=NodeInsert::Wool;
+    patch[BusInsert+NodeInsert::Macros]=.75f; patch[BusInsert+NodeInsert::Macros+2]=1;
+    Engine dry,wet;
+    dry.prepare(rate); wet.prepare(rate); dry.setPatch(patch);
+    patch[BusReturn]=-.85f; wet.setPatch(patch);
+    wet.strike(1,false);dry.strike(1,false);
+    peak=0;
+    for(int i=0;i<25;i++){assert(block(dry)==0);peak=std::max(peak,block(wet));}
+    assert(peak>.00001f);
+    wet.resetSignal(); assert(block(wet)==0);
+
+    patch=starter(); std::fill_n(patch.begin(),Routes,0.f); patch[0]=.76f;
+    patch[Shape]=0; patch[ReactDepth]=1;patch[Threshold]=.10f;
+    patch[AttackMs]=3;patch[ReleaseMs]=90;patch[React]=1;
+    dry.prepare(rate);dry.setPatch(patch);
+    for(int i=0;i<10;i++) block(dry);
+    assert(dry.readout()[0]==0);
+    dry.strike(1,false);
+    for(int i=0;i<5;i++) block(dry);
+    assert(dry.readout()[0]>.02f && dry.readout()[3]==0);
+    patch[React]=2;dry.setPatch(patch);dry.resetSignal();
+    for(int i=0;i<60;i++) block(dry);
+    assert(dry.readout()[0]>.73f);
+    patch[React]=3;dry.setPatch(patch);
+    for(int i=0;i<100;i++) block(dry);
+    assert(dry.readout()[0]<.001f);
+    dry.strike(1,false);
+    for(int i=0;i<6;i++) block(dry);
+    assert(dry.readout()[0]>.02f);
+
+    // Independent modes must alter actual sound, with the feedback matrix disconnected.
+    for(int n:{1,2,3}) {
+        patch=starter(); std::fill_n(patch.begin(),Routes,0.f);
+        dry.prepare(rate);wet.prepare(rate);dry.setPatch(patch);
+        auto d=patch.data()+detail(n,0);
+        d[FissureFree]=d[ShiftFree]=1;d[BodyType]=1;d[RingTime]=890;d[Hardness]=.95f;d[Sensitivity]=.85f;
+        d[ShiftHz]=-130;d[ShiftBody]=.8f;d[ShiftRegen]=.76f;
+        wet.setPatch(patch);dry.strike(1u<<n,true);wet.strike(1u<<n,true);
+        std::array<float,512>a{},b{};float difference=0;
+        for(int k=0;k<30;k++){dry.render(a.data(),256,true);wet.render(b.data(),256,true);
+            for(int i=0;i<512;i++) difference+=std::abs(a[i]-b[i]);}
+        assert(difference>.02f);
+    }
+
+    // A previously empty scene has no stored clip packet at the default length.
+    auto scene = std::make_unique<SceneMixer>();
+    scene->prepare(rate);
+    scene->setPatch(starter(), 3);
+    std::array<float, 512> scratch{};
+    scene->restartClip();
+    for (int i = 0; i < 10; ++i) scene->render(scratch.data(), 256, true);
+    assert(scene->clipTick() == ControlClip::tick(2560, 4 * rate));
+    scene->render(scratch.data(), 256, false);
+    assert(scene->clipTick() == ControlClip::tick(2560, 4 * rate));
+
+    ClipPacket packet{};packet[0]=250;packet[1]=3;
+    packet[2]=StrikeEvent;packet[3]=0;packet[4]=2;
+    packet[5]=FractureEvent;packet[6]=1024;packet[7]=4;
+    packet[8]=CutEvent;packet[9]=3072;packet[10]=6;
+    ControlClip clip;clip.load(packet,1);
+    patch=starter(); patch[detail(1,Armed)]=patch[detail(2,Armed)]=1;
+    for(int n:{1,2}) {patch[detail(n,CutMix)]=1;patch[detail(n,Lookback)]=80;patch[detail(n,CutLength)]=50;}
+    Engine manual,timeline; manual.prepare(rate); timeline.prepare(rate); manual.setPatch(patch); timeline.setPatch(patch);
+    const int period=clip.frames(rate);
+    std::vector<float>a(4*period),b(4*period);
+    for(int lap=0;lap<2;lap++){
+        int pos=0;
+        while(pos<period){
+            int count=clip.playEvents(timeline,pos,period,std::min(127,period-pos));
+            assert(count>0);
+            timeline.render(&b[(lap*period+pos)*2],count,true);pos+=count;
+        }
+        for(int q=0;q<4;q++){
+            if(q==0) {
+                manual.strike(2,false);
+                manual.strike(2,false);  // Same sample as the hit from its newly captured clip.
+            }
+            if(q==1) manual.strike(4,true);
+            if(q==3) manual.cut(6);
+            int start=q*period/4,end=(q+1)*period/4;
+            manual.render(&a[(lap*period+start)*2],end-start,true);
+        }
+    }
+    assert(a==b);
+}
+
+static void checkBursts(int rate) {
+    constexpr int hits = 4, gapMs = 23;
+    const int gap = (rate * gapMs + 500) / 1000;
+    const unsigned mask = (1u << 1) | (1u << 2);
+    auto patch = starter();
+    for (int n : {1, 2}) {
+        patch[detail(n, Armed)] = 1; patch[detail(n, CutMix)] = 1;
+        patch[detail(n, Lookback)] = 38; patch[detail(n, CutLength)] = 24;
+    }
+    for (int kind = 0; kind < 3; ++kind) {
+        const int id = BurstBase + 3 * (7 * (gapMs - BurstGapMin) + hits - 2) + kind;
+        const int falling = id + 65 * 21 * BurstGaps;
+        auto network = [&] {
+            auto e = std::make_unique<Engine>();
+            e->prepare(rate); e->startScene(patch);
+            std::vector<float> history(2 * rate / 10);
+            e->render(history.data(), int(history.size()/2), true);
+            return e;
+        };
+        auto train = network(), manual = network(), recorded = network(), accented = network();
+        ClipPacket packet{};
+        packet[0] = 250; packet[1] = 1; packet[2] = falling; packet[3] = 0; packet[4] = mask;
+        ControlClip clip; clip.load(packet, 1);
+        train->gesture(id, mask);
+        accented->gesture(falling, mask);
+        const int length = (hits + 1) * gap;
+        std::vector<float> a(length * 2), b(length * 2), c(length * 2), d(length * 2);
+        for (int i = 0; i < hits + 1; ++i) {
+            if (i < hits) manual->gesture(StrikeEvent + kind, mask);
+            manual->render(&b[2 * i * gap], gap, true);
+        }
+        for (int i = 0; i < length;) {
+            int n = clip.playEvents(*recorded, i, clip.frames(rate), std::min(107, length - i));
+            assert(n > 0);
+            recorded->render(&c[2*i], n, true);
+            train->render(&a[2*i], n, true);
+            accented->render(&d[2*i], n, true);
+            i += n;
+        }
+        assert(a == b && c == d && (kind==2 ? c==a : c!=a));
+        // Pause after only the first hit. Its pending repeats must not leak into Resume.
+        train = network(); manual = network();
+        train->gesture(id, mask); manual->gesture(StrikeEvent + kind, mask);
+        train->render(a.data(), 1, false); manual->render(b.data(), 1, false);
+        train->render(a.data(), length, true); manual->render(b.data(), length, true);
+        assert(a == b);
+    }
+}
+
+// The source is muted at its mixer strip. Only node 2 reaches the output.
+// Compare splice-only with granular fracture while the same cuts run in both engines.
+void checkGranularRouting(int rate) {
+    for (int path = 0; path < 3; ++path) {
+        auto patch = starter();
+        std::fill_n(patch.begin(), Routes, 0.f);
+        patch[Shape]=0; patch[Depth]=0; patch[Level]=.78f; patch[Regen]=.85f;
+        patch[Mute]=1; patch[Solo+1]=1;
+        patch[0]=.65f; patch[Nodes+1]=.65f;
+        if (path==1) patch[Nodes]=.88f; // Source 1 -> destination 2.
+        if (path==2) { patch[BusSend]=1; patch[BusDest]=1; patch[BusReturn]=.85f; }
+        patch[PuckMask]=1; patch[PuckVoid]=0; patch[PuckRate]=.75f;
+        patch[PuckSpace]=.7f; patch[PuckEdge]=.65f;
+        Engine plain, grain;
+        plain.prepare(rate); grain.prepare(rate);
+        plain.startScene(patch); grain.startScene(patch);
+        std::array<float,512> a{}, b{};
+        for (int i=0; i<rate/256/2; ++i) {
+            plain.render(a.data(),256,true); grain.render(b.data(),256,true);
+            assert(a==b);
+        }
+        patch[PuckTouch]=1; plain.setPatch(patch);
+        patch[PuckGrain]=1; grain.setPatch(patch);
+        double difference=0;
+        for (int i=0; i<rate/256; ++i) {
+            plain.render(a.data(),256,true); grain.render(b.data(),256,true);
+            for (size_t j=0; j<a.size(); ++j) {
+                assert(std::isfinite(b[j]) && std::abs(b[j])<=.881f);
+                difference+=std::abs(a[j]-b[j]);
+            }
+        }
+        if (path==0) assert(difference==0);
+        else assert(difference>rate*.0001);
+    }
+}
+
+void checkPuckExpression(int rate) {
+    const auto neutral=PuckShape::make(rate,.5f,.2f,.6f,.8f,.75f);
+    const auto detailed=PuckShape::make(rate,.5f,.2f,.6f,.8f,.75f,.85f,.6f,.8f,1.f);
+    assert(detailed.grainHop>neutral.grainHop && detailed.extraJitter>neutral.extraJitter);
+    assert(detailed.reach>neutral.reach && detailed.grainSpeed==2.f);
+
+    ClipLibrary clips; ClipPacket packet{};
+    packet[0]=1000; packet[1]=3;
+    const float points[]={PuckRate,0,.1f,PuckTouch,0,2,PuckWindow,0,.2f};
+    std::copy_n(points,9,packet.begin()+2);
+    clips.edit(0,packet); clips.publish();
+    SceneMixer mixer;
+    mixer.prepare(rate); mixer.useClips(clips.read());
+    auto patch=starter();
+    patch[PuckRate]=.8f; patch[PuckWindow]=.9f; patch[PuckTouch]=5;
+    mixer.setPatch(patch,0);
+    std::array<float,256> frames{};
+    mixer.render(frames.data(),128,true);
+    assert(mixer.controls()[PuckTouch]==7 && mixer.controls()[PuckRate]==.8f && mixer.controls()[PuckWindow]==.9f);
+    patch[PuckTouch]=0;
+    mixer.setPatch(patch,0); mixer.render(frames.data(),128,true);
+    assert(mixer.controls()[PuckTouch]==2 && mixer.controls()[PuckRate]==.1f && mixer.controls()[PuckWindow]==.2f);
+}
+
+void checkFracturePucks(int rate) {
+    auto patch = starter();
+    patch[Regen] = .95f; patch[Level] = .75f;
+    patch[DelayMs] = 29; patch[DelayReturn] = .8f; patch[VerbReturn] = .6f;
+    patch[Decay] = 900; patch[Feedback] = 55;
+    for (int n=0; n<Nodes; ++n) {
+        patch[DelaySend+n] = .5f; patch[VerbSend+n] = .45f;
+    }
+    Engine reference, cut;
+    reference.prepare(rate); cut.prepare(rate);
+    reference.startScene(patch); cut.startScene(patch);
+    std::array<float, 512> a{}, b{};
+    for (int i=0; i<rate/256; ++i) {
+        reference.render(a.data(),256,true); cut.render(b.data(),256,true);
+        assert(a==b);
+    }
+    patch[PuckMask]=255; patch[PuckRate]=.55f; patch[PuckVoid]=1;
+    patch[PuckEdge]=1; patch[PuckSpace]=1; patch[PuckTouch]=1; patch[PuckGrain]=1;
+    cut.setPatch(patch);
+    double dry=0, wet=0;
+    // Every running node and the existing wet tails close on the first touch.
+    for (int i=0; i<rate/35; ++i) {
+        reference.render(a.data(),1,true); cut.render(b.data(),1,true);
+        if (i>rate/100) { dry+=a[0]*a[0]+a[1]*a[1]; wet+=b[0]*b[0]+b[1]*b[1]; }
+    }
+    assert(dry > .001 && wet < dry*.12);
+    std::printf("Fracture, sustained network at %d Hz: %.1f dB during first gap\n",
+                rate, 10*std::log10(std::max(1e-15,wet)/dry));
+    patch[PuckTouch]=0; cut.setPatch(patch);
+    float reopened=0;
+    for (int i=0; i<rate/256/2; ++i) reopened=std::max(reopened,block(cut));
+    assert(reopened>.002f);
+
+    // Splices read recent history. An untouched node stays sample-exact;
+    // release returns even an inverted fragment to live input without a step.
+    FractureCell cell;
+    cell.prepare(3);
+    auto shape=PuckShape::make(rate,1,0,.5f,.8f,0);
+    float previous=0; double difference=0;
+    for (int i=0; i<rate; ++i) {
+        float input=.3f*std::sin(Tau*91.f*i/rate);
+        bool enabled=i>=rate/4 && i<rate*3/4;
+        float output=cell.process(input,enabled,shape);
+        assert(std::isfinite(output) && std::abs(output-previous)<.04f);
+        if (enabled) difference+=std::abs(output-input);
+        if (i<rate/4 || i>rate*3/4+rate/40) assert(output==input);
+        previous=output;
+    }
+    assert(difference>rate*.015);
+
+    // Launch from empty history, wrap it repeatedly, change window lengths in flight
+    // and verify that release restores unprocessed samples even from reverse grains.
+    for (int pass=0; pass<2; ++pass) {
+        cell.reset(3);
+        previous=0;
+        for (int i=0; i<rate; ++i) {
+            bool active=i<rate*3/4;
+            float input = pass == 0 ? .3f*std::sin(Tau*91.f*i/rate) : 0.f;
+            auto p=PuckShape::make(rate, float((i/512)%2), 0, .78f, float((i/1024)%2), 1,
+                                   float((i/768)%2), 1, 1, 1);
+            float output=cell.process(input,active,p);
+            assert(std::isfinite(output) && std::abs(output)<=.30001f);
+            assert(std::abs(output-previous)<.065f);
+            if (i>rate*3/4+rate/40 || pass==1) assert(output==input);
+            previous=output;
+        }
+    }
+
+    ClipPacket recorded{};
+    recorded[0]=1000; recorded[1]=4;
+    const float points[]={PuckRate,0,0, PuckRate,40,1, PuckTouch,0,0, PuckTouch,40,3};
+    std::copy_n(points,12,recorded.begin()+2);
+    ControlClip clip; clip.load(recorded,1);
+    clip.apply(patch,20);
+    assert(patch[PuckRate]==.5f && patch[PuckTouch]==0);
+    clip.apply(patch,40);
+    assert(patch[PuckTouch]==3);
+}
+
+// Advance one clock at a time. At 120 ms the previous 100 ms arrival lamp
+// has cleared, so a fresh negative mark identifies exactly which node fired.
+void checkHeldRelay(int rate) {
+    const int interval=rate*120/1000;
+    std::vector<float> out(interval*2);
+    auto patch=starter();
+    std::fill_n(patch.begin(),Routes,0.f);
+    for (int n=0;n<5;n++) patch[(n+1)*Nodes+n]=.7f;
+    patch[Nodes+5]=-.8f;  // 6 returns to 2.
+    patch[RelayDelay]=120; patch[RelayHops]=3; patch[RelayHold]=1;
+    Engine engine; engine.prepare(rate);
+    const auto begin=[&] {
+        engine.startScene(patch); engine.gesture(RelayEventBase+12,1);
+        engine.render(out.data(),1,true);
+    };
+    const auto hop=[&](int target) {
+        engine.render(out.data(),interval,true);
+        auto data=engine.readout();
+        for (int i=0;i<Nodes;i++) assert((data[RelayLights+i]<0)==(i==target));
+    };
+    begin();
+    for (int n : {1,2,3,4,5,1,2,3}) hop(n);
+    patch[RelayHold]=0; engine.setPatch(patch); hop(-1); hop(-1);
+    begin();
+    for (int n : {1,2,3,-1}) hop(n);
+
+    // An open chain repeats from the held origin, including a one-hop phrase.
+    patch[Nodes+5]=0; patch[Nodes*2+1]=0;
+    patch[RelayHops]=1; patch[RelayHold]=1; begin();
+    for (int n : {1,0,1,0,1}) hop(n);
+    patch[RelayHops]=0; engine.setPatch(patch); hop(-1);
+    patch[RelayHops]=1; engine.setPatch(patch); hop(-1);
+    patch[Nodes]=0; patch[0]=1; begin(); hop(-1); hop(-1);
+
+    // Two fingers own separate clocks on separate pairs. Releasing the first
+    // must neither cancel the second nor leave the first firing.
+    patch[Nodes]=.6f; patch[1]=-.6f;
+    patch[7*Nodes+6]=.6f; patch[6*Nodes+7]=.6f;
+    patch[RelayHold+6]=1;
+    engine.startScene(patch); engine.gesture(RelayEventBase+12,65);
+    engine.render(out.data(),1,true);
+    for (int pass=0;pass<4;pass++) engine.render(out.data(),interval,true);
+    patch[RelayHold]=0; engine.setPatch(patch); hop(7); hop(6);
+    engine.render(out.data(),1,false);
+    hop(-1);
+
+    // Compare what leaves the mixer against hand-played gaps on the same
+    // destination. Returning to a held PASS origin is acoustically transparent.
+    {
+        Engine played, manual, dry;
+        auto live=starter(); std::fill_n(live.begin(),Routes,0.f);
+        live[0]=live[Nodes+1]=.76f; live[Nodes]=.55f; live[1]=-.45f;
+        live[Solo+1]=1; live[RelayHold]=1; live[RelayHops]=1;
+        live[RelayMode]=RelayCell::Pass; live[RelayDelay]=120;
+        played.prepare(rate); played.startScene(live);
+        live[RelayHops]=0; live[RelayHold]=0;
+        for (Engine* e : {&manual,&dry}) { e->prepare(rate); e->startScene(live); }
+        std::vector<float> ref(out.size()), bypass(out.size());
+        played.gesture(RelayEventBase+30,1);
+        for (int beat=0;beat<7;beat++) {
+            if (beat%2) manual.gesture(RelayEventBase+30,2);
+            played.render(out.data(),interval,true);
+            manual.render(ref.data(),interval,true);
+            dry.render(bypass.data(),interval,true);
+            assert(out==ref);
+            if (beat==5) assert(out!=bypass);
+        }
+    }
+
+    // A recall can reach audio in place of a touch-up. The fading scene must
+    // sound just like a scene whose finger was explicitly released before recall.
+    {
+        auto live=starter(); live[RelayHops]=1; live[RelayDelay]=30; live[RelayHold]=1;
+        SceneMixer handoff, released;
+        for (auto* m : {&handoff,&released}) {
+            m->prepare(rate); m->setPatch(live,0); m->reseed();
+            m->gesture(RelayEventBase+12,1);
+            m->render(out.data(),interval,true);
+        }
+        live[RelayHold]=0;
+        released.setPatch(live,0);
+        auto incoming=starter(2);
+        for (auto* m : {&handoff,&released}) m->recall(incoming,4*interval,1);
+        std::vector<float> reference(out.size());
+        for (int i=0;i<4;i++) {
+            handoff.render(out.data(),interval,true);
+            released.render(reference.data(),interval,true);
+            assert(out==reference);
+        }
+    }
+
+    // Control Clip automation drives the same hop clock from a recorded hold.
+    // At 480 ms a one-hop tap would have ended. At 600 ms the clip gate is up.
+    patch[RelayHold+6]=0;
+    SceneMixer mixer; mixer.prepare(rate);
+    ClipPacket packet{}; packet[0]=1000; packet[1]=3;
+    const float points[]={RelayHold,0,1, RelayHold,2048,0, RelayEventBase+12,0,1};
+    std::copy_n(points,9,packet.begin()+2);
+    ClipLibrary clips; clips.edit(0,packet); clips.publish();
+    mixer.useClips(clips.read()); mixer.setPatch(patch,0);
+    mixer.render(out.data(),1,true);
+    for (int target : {1,0,1,0,-1}) {
+        mixer.render(out.data(),interval,true);
+        const auto data=mixer.readout();
+        for (int i=0;i<Nodes;i++) assert((data[RelayLights+i]<0)==(i==target));
+    }
+}
+
+void checkRelay(int rate) {
+    const int frames=rate*30/1000;
+    for (auto mode : {RelayCell::Gap, RelayCell::Catch, RelayCell::Fold, RelayCell::Pass}) {
+        RelayCell cell;
+        cell.prepare(rate);
+        for (int i=0;i<frames;i++) cell.process(float(i)/frames,true);
+        cell.strike(mode,frames,true,true);
+        for (int i=0;i<frames*8;i++) {
+            float value=cell.process(.75f,true);
+            assert(std::isfinite(value) && value>=0 && value<=1);
+            if (i==frames/4) {
+                float expect=mode==RelayCell::Gap ? 0 : mode==RelayCell::Catch ? .25f : .75f;
+                assert(std::abs(value-expect)<.001f);
+            }
+            if (i==frames/3 && mode==RelayCell::Fold)
+                assert(std::abs(value-2.f/3)<.002f);
+            if (mode==RelayCell::Gap && i>frames) assert(value==0);
+        }
+        for (int i=0;i<frames*3;i++) cell.process(.75f,false);
+        assert(cell.process(.75f,false)==.75f);
+    }
+
+    // For a tap, PASS forwards the trigger. A stronger inverted wire beats a weaker positive
+    // one. Do not revisit the origin or self, even on a closed feedback circuit.
+    Engine engine; engine.prepare(rate);
+    auto patch=starter(); std::fill_n(patch.begin(),Routes,0.f);
+    patch[0]=1; patch[Nodes]=.3f; patch[Nodes*2]=-.8f;
+    patch[2]=.9f; patch[Nodes*5+2]=.7f; patch[Nodes*5+5]=.9f;
+    patch[RelayHops]=3; patch[RelayDelay]=30; patch[RelayMode]=RelayCell::Pass;
+    engine.startScene(patch);
+    std::vector<float> out(frames*2);
+    engine.gesture(RelayEventBase+60,1);
+    engine.render(out.data(),frames,true);
+    assert(engine.readout()[RelayLights]==60 && engine.readout()[RelayLights+2]==0);
+    engine.render(out.data(),frames,true);
+    assert(engine.readout()[RelayLights+2]==-60 && engine.readout()[RelayLights+1]==0);
+    engine.render(out.data(),frames,true);
+    assert(engine.readout()[RelayLights+5]==-60);
+    engine.render(out.data(),frames,true);
+    assert(engine.readout()[RelayLights]==0); // Origin did not fire again.
+    engine.render(out.data(),1,false);
+    for (int n=0;n<Nodes;n++) assert(engine.readout()[RelayLights+n]==0);
+
+    patch[RelayHops]=0;
+    engine.startScene(patch);
+    ClipPacket packet{}; packet[0]=1000; packet[1]=1;
+    packet[2]=RelayEventBase+20; packet[3]=32; packet[4]=1;
+    ControlClip clip; clip.load(packet,1);
+    int at=32*rate/ClipTicks;
+    assert(clip.playEvents(engine,0,rate,rate)==at);
+    engine.render(out.data(),at,true);
+    clip.playEvents(engine,at,rate,1);
+    engine.render(out.data(),frames,true);
+    engine.render(out.data(),1,true);
+    assert(engine.readout()[RelayLights]==20 && engine.readout()[RelayLights+2]==0);
+
+    // Pressing Record snapshots a held Catch at tick zero. Restarting the clip
+    // must leave the actual sounding fragment and phase intact under the finger.
+    {
+        SceneMixer baseline, recording;
+        auto live=starter();
+        live[RelayMode]=RelayCell::Catch; live[RelayHold]=1;
+        std::array<float,512> a{},b{};
+        for (SceneMixer* m : {&baseline,&recording}) {
+            m->prepare(rate); m->setPatch(live,0); m->reseed();
+            for (int i=0;i<30;i++) m->render(a.data(),256,true);
+            m->gesture(RelayEventBase+20,1);
+            for (int i=0;i<17;i++) m->render(a.data(),256,true);
+        }
+        ClipLibrary library;
+        packet[3]=0; library.edit(0,packet); library.publish(); recording.useClips(library.read());
+        recording.restartClip();
+        for (int i=0;i<40;i++) {
+            baseline.render(a.data(),256,true); recording.render(b.data(),256,true);
+            assert(a==b);
+        }
+    }
+    // Muted source, only node 2 audible. Wire and internal FX must both
+    // carry the interruption. A disconnected source must leave node 2 alone.
+    for (int path=0;path<3;path++) {
+        patch=starter(); std::fill_n(patch.begin(),Routes,0.f);
+        patch[Mute]=1; patch[Solo+1]=1; patch[Shape]=0; patch[Level]=.78f; patch[Regen]=.85f;
+        patch[0]=patch[Nodes+1]=.65f;
+        if (path==1) patch[Nodes]=.88f;
+        if (path==2) { patch[BusSend]=1; patch[BusReturn]=.85f; patch[BusDest]=1; }
+        Engine plain, cut;
+        plain.prepare(rate); cut.prepare(rate); plain.startScene(patch); cut.startScene(patch);
+        std::array<float,512> a{},b{};
+        for (int i=0;i<rate/512;++i) { plain.render(a.data(),256,true); cut.render(b.data(),256,true); }
+        cut.gesture(RelayEventBase+80,1);
+        double difference=0;
+        for (int i=0;i<rate/1024;++i) {
+            plain.render(a.data(),256,true); cut.render(b.data(),256,true);
+            for (size_t j=0;j<a.size();++j) difference+=std::abs(a[j]-b[j]);
+        }
+        assert(path==0 ? difference==0 : difference>rate*.00001);
+    }
+}
+
+
+// Render a receiver in the real mixer. A muted Pickup can excite it only via its wire.
+static std::vector<float> radioTake(int kind, int rate, float first, float second,
+                                    bool wired = false, int gesture = 0, float third=.5f, float fourth=.5f) {
+    auto engine = std::make_unique<Engine>();
+    Patch patch = starter();
+    std::fill_n(patch.begin(), Routes, 0.f);
+    std::fill_n(patch.begin()+Mute, Nodes, 1.f);
+    patch[Mute] = 0;
+    patch[NodeOffset] = kind;
+    patch[NodeOffset + NodeStride] = RadioVoice::Pickup;
+    patch[radioControl(1,0)] = .75f;
+    patch[radioControl(1,1)] = .9f;
+    if (wired) patch[1] = .82f;
+    const int pair = 2 * (kind - RadioVoice::Pickup);
+    if(kind<=RadioVoice::Bleed) {
+        patch[radioControl(0,pair)]=first; patch[radioControl(0,pair+1)]=second;
+        patch[natureControl(0,kind-RadioVoice::Pickup)]=third;
+    } else {
+        int slot=natureControl(0,kind==RadioVoice::Dawn?3:7);
+        patch[slot]=first; patch[slot+1]=second; patch[slot+2]=third; patch[slot+3]=fourth;
+    }
+    patch[Shape] = 0;
+    engine->prepare(rate);
+    engine->startScene(patch);
+    for (int b=0; b<rate/256; ++b) block(*engine);
+    if (gesture) engine->strike(1, gesture==2);
+    std::vector<float> out(rate);
+    engine->render(out.data(), rate/2, true);
+    for (float v : out) assert(std::isfinite(v) && std::abs(v) <= .88001f);
+    return out;
+}
+
+void checkRadioNodes(int rate) {
+    auto distance = [](const std::vector<float>& a, const std::vector<float>& b) {
+        double sum=0;
+        for (size_t i=0; i<a.size(); ++i) sum+=std::abs(a[i]-b[i]);
+        return sum/a.size();
+    };
+    std::vector<float> previous(rate,0.f);
+    for (int kind=RadioVoice::Pickup; kind<=RadioVoice::Hiss; ++kind) {
+        const auto base=radioTake(kind,rate,.5f,.5f);
+        assert(distance(base,previous)>.0001);
+        assert(distance(base,radioTake(kind,rate,1.f,.5f))>.00001);
+        assert(distance(base,radioTake(kind,rate,.5f,1.f))>.00001);
+        assert(distance(base,radioTake(kind,rate,.5f,.5f,true))>.00001);
+        const auto strike=radioTake(kind,rate,.5f,.5f,false,1);
+        assert(distance(base,strike)>.00001);
+        assert(distance(strike,radioTake(kind,rate,.5f,.5f,false,2))>.00001);
+        assert(distance(strike,radioTake(kind,rate,.5f,.5f,false,1,1.f))>.00001);
+        if(kind>=RadioVoice::Dawn)
+            assert(distance(strike,radioTake(kind,rate,.5f,.5f,false,1,.5f,1.f))>.00001);
+        previous=base;
+    }
+    Patch p=starter();
+    ClipPacket points{};
+    points[0]=1000; points[1]=2;
+    points[2]=points[5]=radioControl(7,5); points[6]=2048; points[7]=1;
+    ControlClip clip; clip.load(points,1); clip.apply(p,1024);
+    assert(p[radioControl(7,5)]==.5f);
+    auto engine=std::make_unique<Engine>();
+    engine->prepare(rate);
+    std::fill_n(p.begin(),Routes,1.f);
+    p[Level]=p[Regen]=1.f;
+    for (int k=0; k<60; ++k) {
+        for(int n=0; n<Nodes; ++n) {
+            p[NodeOffset+n*NodeStride]=RadioVoice::Pickup+(n+k/4)%5;
+            std::fill_n(p.begin()+radioControl(n,0),RadioStride,1.f);
+            std::fill_n(p.begin()+natureControl(n,0),NatureStride,1.f);
+        }
+        engine->setPatch(p); engine->strike(255,true); block(*engine);
+    }
+    std::printf("Radio nodes at %d Hz: solo, detail, matrix, strikes, clips and eight-node feedback passed\n",rate);
+}
+
+static void checkFactoryAudio(const char* file,int rate) {
+    std::ifstream in(file); int count=0, parameters=0;
+    in>>count>>parameters;
+    assert(count==6 && parameters==Parameters);
+    for(int i=0;i<count;++i) {
+        Patch base{}; ClipPacket packet{};
+        for(auto& value:base) in>>value;
+        in>>packet[0]>>packet[1];
+        assert(packet[1]>0 && packet[1]<=ClipPoints);
+        for(int k=0;k<int(packet[1])*3;k++) in>>packet[2+k];
+        assert(in.good());
+        auto clip=std::make_shared<ControlClip>(); clip->load(packet,1);
+        ClipBank bank{{i,clip}};
+        auto mixer=std::make_unique<SceneMixer>(); mixer->useClips(bank); mixer->prepare(rate);
+        mixer->setOutput(base[Level]); mixer->recall(base,0,i);
+        // Render the same clip with its insert field disconnected to catch inaudible factory wiring.
+        Patch dry=base;
+        for(int n=0;n<Nodes;n++) {
+            dry[InsertOffset+n*NodeInsert::Stride]=0;
+            for(int s=0;s<2;s++) dry[BayOffset+(2*n+s)*NodeInsert::Stride]=0;
+            for(int j=0;j<4;j++) dry[BayWires+3*(4*n+j)]=0;
+        }
+        auto reference=std::make_unique<SceneMixer>(); reference->useClips(bank); reference->prepare(rate);
+        reference->setOutput(dry[Level]); reference->recall(dry,0,i);
+        std::array<float,512> frame{},dryFrame{}; double energy=0,difference=0; float peak=0;
+        int samples=0;
+        for(int offset=0;offset<clip->frames(rate);offset+=256) {
+            mixer->render(frame.data(),256,true);
+            reference->render(dryFrame.data(),256,true);
+            for(size_t j=0;j<frame.size();j++) {
+                const float v=frame[j],delta=v-dryFrame[j];
+                difference+=double(delta)*delta;
+                assert(std::isfinite(v) && std::abs(v)<=.881f);
+                peak=std::max(peak,std::abs(v)); energy+=double(v)*v; samples++;
+            }
+        }
+        double rms=std::sqrt(energy/samples);
+        std::printf("Factory %d @ %d Hz: RMS %.5f, peak %.4f\n",i+1,rate,rms,peak);
+        assert(rms>.0006 && peak>.003 && mixer->playingClipSlot()==i);
+        assert(difference>.0004*energy);
+    }
+}
+
+// Exercise extension controls through the matrix and complete node signal path.
+static std::vector<float> extendedTake(int kind,int field,float value,int rate) {
+    Patch p=starter(); std::fill_n(p.begin(),Routes,0.f); std::fill_n(p.begin()+Mute,Nodes,1.f);
+    p[Shape]=0; p[Level]=.65f; p[Mute]=0; p[NodeOffset]=kind;
+    p[NodeOffset+NodeStride]=RadioVoice::Pickup; p[radioControl(1,1)]=.85f; p[1]=.82f;
+    p[extraControl(1,PacketLength)]=70;
+    auto* f=p.data()+extraControl(0,0);
+    f[PacketLength]=85; f[Word]=3; f[Repeat]=.2f; f[Reflex]=.7f; f[Recover]=.4f;
+    f[Fatigue]=.4f; f[Recovery]=.4f; f[Debris]=.5f;
+    f[field]=value;
+    auto engine=std::make_unique<Engine>(); engine->prepare(rate); engine->startScene(p);
+    std::vector<float> out(2*rate); engine->strike(1,true); engine->render(out.data(),rate,true);
+    return out;
+}
+
+static void checkExtensions(int rate) {
+    for(int field:{Reflex,Recover,PacketLength,Word,Repeat,Debris}) {
+        int kind=field<=Recover ? 2 : field==Debris ? 1 : int(RadioVoice::Pickup);
+        float minimum=field==PacketLength?4.f:0.f;
+        float maximum=field==PacketLength?200.f:field==Word?7.f:1.f;
+        auto a=extendedTake(kind,field,minimum,rate), b=extendedTake(kind,field,maximum,rate);
+        double diff=0;
+        for(size_t i=0;i<a.size();++i) diff+=std::abs(a[i]-b[i]);
+        assert(diff/a.size()>.000001);
+    }
+    // Compare the first natural failure under identical sustained loads and noise.
+    auto firstFailure=[rate](float fatigue,float recovery) {
+        s3g::StructuralFailureModel model; model.prepare(rate,721);
+        s3g::StructuralFailureParams p;
+        p.drive=.7f; p.damage=.7f; p.motion=.8f; p.fatigueGain=fatigue; p.recoveryRate=recovery;
+        for(int frame=0;frame<rate*40;frame++) {
+            const auto o=model.process(p);
+            if(o.crackTriggered || o.snapTriggered) return frame;
+        }
+        return rate*40;
+    };
+    assert(firstFailure(13,.125f)<firstFailure(1,.125f));
+    assert(firstFailure(13,.125f)<firstFailure(13,8.f));
+}
+
+static void checkNetworkVoices(int rate) {
+    std::array<float,ExtraStride> params{};
+    params[Divide]=3; params[PulseWidth]=4; params[Holdoff]=2; params[DivThreshold]=.15f;
+    NetworkVoice voice;
+    voice.configure(Divider,0,params.data(),rate);
+    auto peak=[&](float input,int frames) {
+        float maximum=0;
+        for(int i=0;i<frames;++i) maximum=std::max(maximum,std::abs(voice.process(i?0:input)));
+        return maximum;
+    };
+    assert(peak(.9f,rate/33)==0);
+    params[Holdoff]=4; voice.configure(Divider,0,params.data(),rate);
+    voice.excite(false,1);
+    assert(peak(0,rate/33)==0 && peak(.9f,rate/33)>.1f);
+    voice.excite(true,1);
+    assert(peak(.9f,rate/33)>.1f);
+
+    params[CaptureRange]=.7f; params[Pull]=.99f; params[TunerHold]=50;
+    voice.configure(Tuner,0,params.data(),rate);
+    auto frequency=[&](float source,int frames) {
+        int rises=0; float previous=0;
+        for(int i=0;i<frames;i++) {
+            float out=voice.process(source>0 ? .4f*std::sin(Tau*source*i/rate) : 0.f);
+            if(i>=frames/2 && previous<=0 && out>0) rises++;
+            previous=out;
+        }
+        return rises*2.f*rate/frames;
+    };
+    assert(std::abs(frequency(285,rate)-285)<5);
+    assert(std::abs(frequency(0,rate*2)-220)<5);
+    params[Imprint]=1; params[ImprintDecay]=.2f; params[Spread]=.4f;
+    voice.configure(Remanence,0,params.data(),rate);
+    assert(peak(0,rate/10)==0);
+    for(int i=0;i<rate;i++) voice.process(.5f*std::sin(Tau*105.6f*i/rate));
+    voice.excite(false,1);
+    auto spectrum=[&](float hz) {
+        double real=0,imag=0;
+        for(int i=0;i<rate;i++) { float out=voice.process(0);
+            real+=out*std::cos(Tau*hz*i/rate); imag+=out*std::sin(Tau*hz*i/rate); }
+        return std::hypot(real,imag)/rate;
+    };
+    assert(spectrum(105.6f)>.04 && spectrum(900)<.004);
+    params[Erase]=1; voice.configure(Remanence,0,params.data(),rate); peak(0,rate/4);
+    assert(peak(0,rate/10)<.0001f);
+    voice.excite(true,1); params[Erase]=0; voice.configure(Remanence,0,params.data(),rate);
+    for(int i=0;i<rate/4;i++) voice.process(.6f*std::sin(Tau*105.6f*i/rate));
+    assert(peak(0,rate/20)>.01f);
+
+    auto engine=std::make_unique<Engine>(); engine->prepare(rate);
+    Patch p=starter(); std::fill_n(p.begin(),Routes,1.f); p[Regen]=p[Level]=1.f;
+    for(int b=0;b<120;b++) {
+        for(int n=0;n<Nodes;n++) {
+            p[NodeOffset+n*NodeStride]=1+(b/12+n)%11;
+            std::copy(params.begin(),params.end(),p.begin()+extraControl(n,0));
+        }
+        engine->setPatch(p); engine->strike(255,b%2); block(*engine);
+    }
+    ControlClip c; ClipPacket packet{}; packet[0]=1500; packet[1]=2;
+    for(int id:{Word,Divide}) {
+        packet[2]=packet[5]=extraControl(7,id); packet[4]=2; packet[6]=2048; packet[7]=5;
+        c.load(packet,1); c.apply(p,2047); assert(p[int(packet[2])]==2); c.apply(p,2048); assert(p[int(packet[2])]==5);
+    }
+}
+
+static void checkInsertBay(int rate) {
+    InsertBay bay;
+    bay.prepare(rate);
+    // A late-numbered source, a muted local signal, and an exact one-sample cross cable.
+    bay.wire(0,32,.5f,true,true);
+    assert(bay.process(0,.6f,true)==0);
+    assert(bay.process(7,.4f,true)==.4f); bay.advance();
+    assert(std::abs(bay.process(0,.6f,true)-.2f)<1.e-6f);
+    bay.wire(0,32,.5f,false,true);
+    assert(std::abs(bay.process(0,.6f,true)-.8f)<1.e-6f);
+    bay.wire(0,0,0,false,true);
+    std::array<float,NodeInsert::Stride> slot{};
+    std::array<float,16> fx{20,0,0,1, 250,200,0,1, 10,100,.5f,25,1, 200,0,1};
+    slot[0]=BayModule::Echo;
+    bay.set(0,0,slot.data(),fx.data(),true);
+    bay.set(0,1,slot.data(),fx.data(),true);
+    int spacing=rate/50;
+    for(int i=0;i<=3*spacing;i++) {
+        float y=bay.process(0,i==0?.5f:0.f,true);
+        assert(std::abs(y-(i==2*spacing?.5f:0.f))<.0002f);
+    }
+    bay.reset(); assert(!bay.ringing());
+    for(int i=0;i<3*spacing;i++) assert(bay.process(0,0,false)==0);
+    for(int type=BayModule::Comb;type<=BayModule::ModDelay;type++) {
+        BayModule mod; mod.prepare(rate); slot[0]=float(type); mod.set(slot.data(),fx.data(),true);
+        float sum=0;
+        for(int i=0;i<rate/8;i++) { float y=mod.process(i==0?.8f:0.f); assert(std::isfinite(y)&&std::abs(y)<=1); if(i>0)sum+=std::abs(y); }
+        assert(sum>.05f);
+    }
+    // Pause drains a wet-only echo through another node's return; no local dry feed is needed.
+    bay.reset();
+    slot[0]=BayModule::Echo; bay.set(3,1,slot.data(),fx.data(),true);
+    bay.wire(0,0,0,false,true); bay.wire(7,15,1,true,true);
+    bay.updateTopology();
+    for(int i=0;i<8;i++) bay.process(i,i==3?.4f:0.f,true);
+    bay.advance(); bay.startPause();
+    float pausedPeak=0;
+    for(int i=0;i<rate/10;i++) {
+        for(int n=0;n<8;n++) {
+            const float out=bay.process(n,0,false);
+            if(n==1) pausedPeak=std::max(pausedPeak,std::abs(out));
+        }
+        bay.advance();
+    }
+    assert(pausedPeak>.35f && !bay.ringing());
+    // The frequency shifter must select a sideband, rather than acting like a ring modulator.
+    BayModule shift; shift.prepare(rate); slot[0]=BayModule::FrequencyShift; shift.set(slot.data(),fx.data(),true);
+    double upX=0,upY=0,downX=0,downY=0;
+    for(int i=0;i<rate;i++) {
+        double t=2.*3.141592653589793*i/rate;
+        float y=shift.process(.2f*std::sin(t*600));
+        if(i>=rate/2) { upX+=y*std::cos(t*800);upY+=y*std::sin(t*800);downX+=y*std::cos(t*400);downY+=y*std::sin(t*400); }
+    }
+    assert(std::hypot(upX,upY)>5*std::hypot(downX,downY));
+}
+
+static void checkInsertFeedbackGuard(int rate) {
+    InsertBay bay;
+    bay.prepare(rate);
+    for(bool replace:{false,true}) {
+        bay.wire(0,2,1,replace,true); // N1 slot A output into its own input
+        bay.updateTopology();
+        bay.reset();
+        assert(bay.guardStatus(0)==(replace?16:0));
+        float out=0;
+        for(int i=0;i<rate;i++) {
+            out=bay.process(0,i<rate/100?.25f:0.f,true);
+            assert(std::isfinite(out) && std::abs(out)<=1);
+            if(i==0) assert(out==.25f);
+            assert(bay.process(1,.23f,true)==.23f);
+            bay.advance();
+        }
+        assert(std::abs(out)<.0001f && (bay.guardStatus(0)&1)==0);
+    }
+
+    // Drive a real, overloaded return through zero crossings until the breaker fades it out.
+    for(int i=0;i<rate/2;i++) {
+        float local=(i/(rate/200))%2?.65f:-.65f;
+        float out=bay.process(0,local,true);
+        if(i<rate/50) assert((bay.guardStatus(0)&1)==0);
+        if(i>rate/4) assert(out==local);
+        assert(bay.process(1,.16f,true)==.16f);
+        bay.advance();
+    }
+    assert(bay.guardStatus(0)==17);
+    // A normal parameter publication or pause cannot silently rearm the hot patch.
+    bay.startPause();
+    bay.wire(0,2,.65f,true,false); bay.updateTopology();
+    assert(bay.guardStatus(0)==17);
+    bay.wire(0,2,0,true,false); bay.updateTopology();
+    assert((bay.guardStatus(0)&1)==0);
+    bay.wire(0,2,.25f,true,false); bay.updateTopology();
+    for(int i=0;i<rate/2;i++) { bay.process(0,0,true); bay.advance(); }
+    bay.process(0,.2f,true); bay.advance();
+    assert(bay.process(0,0,true)>.04f);
+    assert(bay.guardStatus(0)==16);
+
+    // Two REPLACE cables form a closed ring across nodes. Opening either end
+    // restores ordinary REPLACE behavior on the remaining feed-forward cable.
+    bay.wire(0,6,.4f,true,true); bay.wire(4,2,.4f,true,true);
+    bay.updateTopology(); bay.reset();
+    assert(bay.guardStatus(0)==16 && bay.guardStatus(1)==16);
+    assert(bay.process(0,.24f,true)==.24f);
+    bay.process(1,0,true); bay.advance();
+    assert(bay.process(1,0,true)>.08f);
+    bay.wire(4,0,0,false,true); bay.updateTopology(); bay.reset();
+    assert(bay.guardStatus(0)==0 && bay.guardStatus(1)==0);
+    assert(bay.process(0,.7f,true)==0);
+    bay.process(1,.4f,true); bay.advance();
+    assert(std::abs(bay.process(0,.7f,true)-.16f)<1.e-6f);
+    // A final return is downstream of the source tap even at jack 32.
+    bay.wire(31,32,1,true,true); bay.updateTopology();
+    assert(bay.guardStatus(7)==0);
+}
+
+int main(int argc,char** argv) {
     checkCaptureTap();
     checkRingPan();
     for (int rate : {48000, 96000}) {
+        checkNetworkVoices(rate);
+        checkExtensions(rate);
+        if(argc==2) checkFactoryAudio(argv[1],rate);
+        checkRadioNodes(rate);
+        checkHeldRelay(rate);
+        checkRelay(rate);
+        checkFracturePucks(rate);
+        checkPuckExpression(rate);
+        checkGranularRouting(rate);
+        checkBursts(rate);
+        checkNetworkExtensions(rate);
         checkAnalysisTap(rate);
         checkMonitorMix(rate);
+        checkInsertBay(rate);
+        checkInsertFeedbackGuard(rate);
         checkNodeInserts(rate);
         checkSendEffects(rate);
         checkPausedReturns(rate);
+        checkLongEcho(rate);
+        checkReverbDrain(rate);
         checkWireScope(rate);
         checkCrossfade(rate);
         checkSceneTiming(rate);

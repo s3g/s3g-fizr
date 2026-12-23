@@ -176,14 +176,13 @@ final class FizrSequenceEditor extends LinearLayout {
         boolean tempo = step < 0;
         String title = tempo ? "STEP RATE" : "STEP FADE";
         FizrDialog dialog = new FizrDialog(app, title);
-        TextView display = label(app, value(step), TEXT, 18);
-        dialog.body.addView(display);
+        TextView display = label(app, value(step), TEXT, 16);
         int max = tempo ? FizrScore.RATE_MAX : FizrScore.FADE_MAX;
         SeekBar bar = slider(app, max);
         bar.setContentDescription(title);
         bar.setKeyProgressIncrement(1);
         bar.setProgress(tempo ? app.score.rate : app.score.fadeAt[step]);
-        dialog.body.addView(bar, new LayoutParams(-1, dp(app, ACTION_HEIGHT)));
+        dialog.body.addView(PopupInk.parameterBox(label(app, tempo ? "Rate" : "Fade", DIM, 11), display, bar));
         bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar b, int n, boolean user) {
                 if (!user) return;

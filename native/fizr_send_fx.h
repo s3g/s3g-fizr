@@ -58,6 +58,7 @@ public:
                   float verbReturn, bool initial) noexcept {
         wantedTap_ = std::clamp(static_cast<int>(std::lround(ms * .001f * rate_)), 1, rate_ * 2);
         if (!tail_) { nextTap_ = wantedTap_; fade_ = 0; }
+        else if (wantedTap_ != nextTap_) tail_ = std::max(tail_, wantedTap_ + fadeFrames_ + 1);
         feedback_ = feedback;
         cross_ = crossfeed;
         coefficient_ = .025f + .48f * tone;
@@ -70,7 +71,10 @@ public:
 
     void process(float dl, float dr, float vl, float vr, float& left, float& right) noexcept {
         for (int i = 0; i < 2; ++i) returns_[i] += slew_ * (returnTargets_[i] - returns_[i]);
-        if (std::abs(dl) + std::abs(dr) > 1.e-9f) tail_ = 50 * rate_;
+        // Wait at least one whole tap between decisions: an empty interval can
+        // precede an audible repeat. Track the signal written back into the line.
+        const int quietFrames = std::max(nextTap_, wantedTap_) + fadeFrames_ + 1;
+        if (std::abs(dl) + std::abs(dr) > 1.e-9f) tail_ = quietFrames;
         if (tail_ > 0) {
             if (!fade_ && wantedTap_ != nextTap_) {
                 oldTap_ = nextTap_;
@@ -82,8 +86,12 @@ public:
                 if (fade_) value += (delay_[i].tap(oldTap_) - value) * fade_ / (rate_ / 50.f);
                 tone_[i] += coefficient_ * (value - tone_[i]);
             }
-            delay_[0].put(dl + feedback_ * (tone_[0] * (1 - cross_) + tone_[1] * cross_));
-            delay_[1].put(dr + feedback_ * (tone_[1] * (1 - cross_) + tone_[0] * cross_));
+            const float loopL = feedback_ * (tone_[0] * (1 - cross_) + tone_[1] * cross_);
+            const float loopR = feedback_ * (tone_[1] * (1 - cross_) + tone_[0] * cross_);
+            delay_[0].put(dl + loopL);
+            delay_[1].put(dr + loopR);
+            if (std::max(std::abs(loopL), std::abs(loopR)) > 1.e-6f)
+                tail_ = std::max(tail_, quietFrames);
             left += tone_[0] * returns_[0];
             right += tone_[1] * returns_[0];
             if (fade_) --fade_;

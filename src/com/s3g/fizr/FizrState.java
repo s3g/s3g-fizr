@@ -23,10 +23,41 @@ final class FizrState {
     static final String[][] INSERT_LABELS = {{}, {"DRIVE", "TONE", "MIX"}, {"THRESH", "RESPONSE", "CHATTER"},
             {"DEPTH", "RATE", "CENTER"}, {"MIX", "VOWEL", "SHIFT"}};
     private static final int[][] INSERT_DEFAULTS = {{}, {28, 50, 65}, {50, 50, 25}, {65, 30, 0}, {65, 50, 0}};
-    static final int INSERT_STRIDE = INSERT_MACROS + 3 * (INSERT_TYPES.length - 1), COUNT = INSERT + NODES * INSERT_STRIDE;
+    static final int INSERT_STRIDE = INSERT_MACROS + 3 * (INSERT_TYPES.length - 1), LEGACY_COUNT = INSERT + NODES * INSERT_STRIDE;
+    static final int REACT = LEGACY_COUNT, REACT_DEPTH = REACT+1, THRESHOLD = REACT+2, ATTACK_MS = REACT+3, RELEASE_MS = REACT+4;
+    static final int DETAIL = RELEASE_MS+1, DETAIL_STRIDE = 14;
+    static final int FISSURE_FREE=0, BODY_TYPE=1, RING_TIME=2, HARDNESS=3, SENSITIVITY=4,
+            SHIFT_FREE=5, SHIFT_HZ=6, SHIFT_BODY=7, SHIFT_REGEN=8, ARMED=9, LOOKBACK=10, CUT_LENGTH=11, CUT_MIX=12, OVERDUB=13;
+    static final int BUS_SEND=DETAIL+NODES*DETAIL_STRIDE, BUS_DEST=BUS_SEND+NODES, BUS_RETURN=BUS_DEST+1,
+            BUS_INSERT=BUS_RETURN+1, PUCK_RATE=BUS_INSERT+INSERT_STRIDE, PUCK_VOID=PUCK_RATE+1,
+            PUCK_EDGE=PUCK_RATE+2, PUCK_SPACE=PUCK_RATE+3, PUCK_MASK=PUCK_RATE+4, PUCK_TOUCH=PUCK_RATE+5, PUCK_GRAIN=PUCK_TOUCH+1, PUCK_WINDOW=PUCK_GRAIN+1,
+            PUCK_CUT_Z=PUCK_WINDOW+1, PUCK_SPLICE_Z=PUCK_WINDOW+2, PUCK_GRAIN_Z=PUCK_WINDOW+3, RELAY_MODE=PUCK_GRAIN_Z+1, RELAY_HOLD=RELAY_MODE+NODES,
+            RELAY_HOPS=RELAY_HOLD+NODES, RELAY_DELAY=RELAY_HOPS+1, RADIO=RELAY_DELAY+1, RADIO_STRIDE=6, NATURE=RADIO+NODES*RADIO_STRIDE,
+            NATURE_STRIDE=11, EXT=NATURE+NODES*NATURE_STRIDE, EXT_STRIDE=20, BAY=EXT+NODES*EXT_STRIDE, BAY_FX=BAY+2*NODES*INSERT_STRIDE,
+            BAY_WIRES=BAY_FX+3*NODES*16, COUNT=BAY_WIRES+4*NODES*3;
+    static final int REFLEX=0, RECOVER=1, FATIGUE=2, RECOVERY=3, DEBRIS=4, PACKET_LENGTH=5, WORD=6, REPEAT=7,
+            DIV_THRESHOLD=8, DIVIDE=9, HOLDOFF=10, WIDTH=11, CAPTURE_RANGE=12, PULL=13, TUNER_HOLD=14, DRIFT=15,
+            IMPRINT=16, IMPRINT_DECAY=17, SPREAD=18, ERASE=19;
+    static final String[] EXTRA_LABELS={"REFLEX","RECOVER","FATIGUE","RECOVERY","DEBRIS","PACKET LENGTH","WORD","REPEAT",
+            "THRESHOLD","DIVIDE","HOLDOFF","WIDTH","CAPTURE RANGE","PULL","HOLD","DRIFT","IMPRINT","DECAY","SPREAD","ERASE"};
+    static final String[] WORDS={"NOISE","ALTERNATE","PAIR","NIBBLE","SPARSE","DENSE","SYNC","SCATTER"};
+    static final int[] EXTRA_DEFAULTS={0,45,0,50,50,85,0,0,22,3,25,12,45,68,260,18,65,62,35,0};
+    static final int[][] ENGINE_FIELDS={{},{FATIGUE,RECOVERY,DEBRIS},{REFLEX,RECOVER},{},{PACKET_LENGTH,WORD,REPEAT},
+            {},{},{},{},{DIV_THRESHOLD,DIVIDE,HOLDOFF,WIDTH},{CAPTURE_RANGE,PULL,TUNER_HOLD,DRIFT},{IMPRINT,IMPRINT_DECAY,SPREAD,ERASE}};
+    static int ext(int n,int field) { return EXT+n*EXT_STRIDE+field; }
+    static int nature(int n,int field) { return NATURE+n*NATURE_STRIDE+field; }
+    static final int[] NATURE_DEFAULTS={0,0,0, 48,53,65,42, 48,46,25,52};
+    static final int PICKUP=4, VLF=5, BLEED=6, DAWN=7, HISS=8, DIVIDER=9, TUNER=10, REMANENCE=11;
+    static final String[][] RADIO_LABELS={{"BUZZ","PACKETS"},{"SFERICS","DISPERSION"},{"SPREAD","FADING"}};
+    static final int[] RADIO_DEFAULTS={48,55,32,56,45,52};
+    static int radio(int n,int field) { return RADIO+n*RADIO_STRIDE+field; }
+    static int detail(int node,int field) { return DETAIL+node*DETAIL_STRIDE+field; }
+    static double shiftHz(int dial) { return Math.copySign(6000*Math.expm1(Math.abs(dial)*.022)/Math.expm1(6.6),dial); }
+    static final String[] REACTIONS={"OFF","FOLLOW","AVOID","EDGE"};
+    static final String[] STRUCTURES={"ISLANDS","PAIRS","HUB","CLUSTERS"};
     static final int KIND = 0, LEVEL = 1, DRIVE = 2, TUNE = 3, MATERIAL = 4;
-    static final int PHASE = ROUTES, METER = PHASE + 1, MASTER = METER + NODES, READOUT = MASTER + 2;
-    static final String[] ENGINES = {"CIRCUIT", "FISSURE", "SHIFT", "RING"};
+    static final int PHASE = ROUTES, METER = PHASE + 1, MASTER = METER + NODES, RELAY_LIGHTS = MASTER + 2, BAY_GUARD = RELAY_LIGHTS + NODES, READOUT = BAY_GUARD + NODES;
+    static final String[] ENGINES = {"CIRCUIT", "FISSURE", "SHIFT", "RING", "PICKUP", "VLF", "BLEED", "DAWN", "HISS", "DIVIDER", "TUNER", "REMANENCE"};
     static final String[] SHAPES = {"OFF", "FLOW", "CHASE", "SCATTER"};
     static final String[] RESPONSES = {"LEVEL", "SWING", "GATE"};
     final int[] value = new int[COUNT];
@@ -36,7 +67,16 @@ final class FizrState {
         for (int index = 0; index < NODES; index++) {
             value[route(index, index)] = 76;
             value[route(index, (index + NODES - 1) % NODES)] = (index & 1) == 0 ? 23 : -23;
-            value[node(index, KIND)] = index % ENGINES.length;
+            value[node(index, KIND)] = index % 4; // Keep the original starter network.
+            System.arraycopy(EXTRA_DEFAULTS,0,value,ext(index,0),EXT_STRIDE);
+            System.arraycopy(RADIO_DEFAULTS,0,value,radio(index,0),RADIO_STRIDE);
+            System.arraycopy(NATURE_DEFAULTS,0,value,nature(index,0),NATURE_STRIDE);
+            for(int s=0;s<3;s++) {
+                System.arraycopy(FX_DEFAULT,0,value,bayFx(index,s),16);
+                if(s>0) for(int k=1;k<INSERT_TYPES.length;k++)
+                    System.arraycopy(INSERT_DEFAULTS[k],0,value,baySlot(index,s)+INSERT_MACROS+3*(k-1),3);
+            }
+            for(int jack=0;jack<4;jack++) value[bayWire(index,jack)+1]=50;
             value[node(index, LEVEL)] = 66;
             value[node(index, DRIVE)] = 49;
             value[node(index, TUNE)] = (index - 4) * 9;
@@ -44,6 +84,19 @@ final class FizrState {
             for (int type = 1; type < INSERT_TYPES.length; type++)
                 System.arraycopy(INSERT_DEFAULTS[type], 0, value, insertMacro(index, type, 0), 3);
         }
+        for (int n=0; n<NODES; n++) {
+            value[detail(n,RING_TIME)]=410; value[detail(n,HARDNESS)]=55; value[detail(n,SENSITIVITY)]=50;
+            value[detail(n,SHIFT_BODY)]=42; value[detail(n,SHIFT_REGEN)]=45;
+            value[detail(n,LOOKBACK)]=450; value[detail(n,CUT_LENGTH)]=180; value[detail(n,CUT_MIX)]=80;
+        }
+        for (int n=0; n<NODES; ++n) value[RELAY_MODE+n]=n%3;
+        value[RELAY_HOPS]=1; value[RELAY_DELAY]=60;
+        value[REACT_DEPTH]=65; value[THRESHOLD]=25; value[ATTACK_MS]=12; value[RELEASE_MS]=180;
+        for (int type=1; type<INSERT_TYPES.length; type++)
+            System.arraycopy(INSERT_DEFAULTS[type],0,value,BUS_INSERT+INSERT_MACROS+3*(type-1),3);
+        value[BUS_INSERT]=4;
+        value[PUCK_RATE]=65; value[PUCK_VOID]=70; value[PUCK_EDGE]=65; value[PUCK_SPACE]=65;
+        value[PUCK_MASK]=(1 << NODES)-1; value[PUCK_GRAIN]=60; value[PUCK_WINDOW]=50;
         value[DELAY_MS] = 320;
         value[FEEDBACK] = 42;
         value[DELAY_RETURN] = 40;
@@ -93,6 +146,20 @@ final class FizrState {
         }
     }
 
+    void structure(int shape, int hub, int amount) {
+        for (int dst=0; dst<NODES; dst++) for (int src=0; src<NODES; src++) {
+            int target=src==dst ? 65 : 0;
+            if (dst!=src) {
+                if (shape==1 && (src^1)==dst) target=(src&1)==0 ? 64 : -43;
+                if (shape==2 && (src==hub || dst==hub)) target=((src+dst)&1)==0 ? 52 : -52;
+                if (shape==3 && (src/4==dst/4 && (src+1)%4==dst%4)) target=64;
+                if (shape==3 && ((src==3 && dst==4)||(src==7 && dst==0))) target=-23;
+            }
+            int i=route(dst,src);
+            value[i]+=Math.round((target-value[i])*amount*.01f);
+        }
+    }
+
     private void randomRoute(Random random, int route) {
         value[route] = (random.nextBoolean() ? 1 : -1) * (16 + random.nextInt(36));
         value[MOTION + route] = random.nextInt(181) - 90;
@@ -104,7 +171,41 @@ final class FizrState {
     static int insert(int node, int field) { return INSERT + node * INSERT_STRIDE + field; }
     static int insertMacro(int node, int type, int macro) { return insert(node, INSERT_MACROS + 3 * (type - 1) + macro); }
 
+    static final String[] BAY_TYPES={"OFF","WOOL","RELAY","PHASE","THRT","ECHO","COMB","MDLY","FSHFT"};
+    static final int BAY_WOOL=1, BAY_RELAY=2, BAY_PHASE=3, BAY_THROAT=4, BAY_ECHO=5, BAY_COMB=6,
+            BAY_MOD_DELAY=7, BAY_FREQ_SHIFT=8;
+    static final String[][] FX_LABELS={{"TIME","FEEDBACK","DAMP","MIX"},{"TUNE","DECAY","DAMP","MIX"},
+            {"BASE","RATE","DEPTH","FEEDBACK","MIX"},{"SHIFT","FINE","MIX"}};
+    static final String[][] FX_UNITS={{" ms","%","%","%"},{" Hz"," ms","%","%"},{" ms"," cHz","%","%","%"},{" Hz"," cHz","%"}};
+    static final int[] FX_START={0,4,8,13};
+    static final int[] FX_MIN={1,0,0,0, 25,15,0,0, 1,1,0,0,0, -1800,-99,0};
+    static final int[] FX_MAX={1000,92,100,100, 1600,2500,100,100, 40,800,100,88,100, 1800,99,100};
+    static final int[] FX_DEFAULT={150,38,48,50, 140,350,40,60, 8,65,42,15,50, 12,0,75};
+    static int baySlot(int n,int s) { return s==0 ? insert(n,0) : BAY+(n*2+s-1)*INSERT_STRIDE; }
+    static int bayFx(int n,int s) { return BAY_FX+(n*3+s)*16; }
+    // One additional input per jack. A source is encoded as 1 + node*4 + tap; zero disconnects.
+    static int bayWire(int n,int jack) { return BAY_WIRES+(n*4+jack)*3; }
     static int minimum(int index) {
+        if(index>=BAY_WIRES) return 0;
+        if(index>=BAY_FX) return FX_MIN[(index-BAY_FX)%16];
+        if(index>=BAY) return minimum(INSERT+(index-BAY)%INSERT_STRIDE);
+        if (index>=EXT) switch ((index-EXT)%EXT_STRIDE) {
+            case PACKET_LENGTH: case DIVIDE: case WIDTH: return 1;
+            default: return 0;
+        }
+        if (index==RELAY_DELAY) return 8;
+        if (index>=PUCK_RATE) return 0;
+        if (index>=BUS_INSERT) return minimum(INSERT+index-BUS_INSERT);
+        if (index>=REACT) {
+            if (index==BUS_RETURN) return -100;
+            if (index==ATTACK_MS || index==RELEASE_MS) return 1;
+            if (index>=DETAIL && index<BUS_SEND) switch ((index-DETAIL)%DETAIL_STRIDE) {
+                case SHIFT_HZ: return -300;
+                case RING_TIME: return 20;
+                case LOOKBACK: case CUT_LENGTH: return 10;
+            }
+            return 0;
+        }
         if (index >= INSERT) {
             int field = (index - INSERT) % INSERT_STRIDE;
             if (field == INSERT_TRIM) return -24;
@@ -116,9 +217,42 @@ final class FizrState {
     }
 
     static int maximum(int index) {
+        if(index>=BAY_WIRES) return wireMaximum((index-BAY_WIRES)%3);
+        if(index>=BAY_FX) return FX_MAX[(index-BAY_FX)%16];
+        if(index>=BAY) return maximum(INSERT+(index-BAY)%INSERT_STRIDE);
+        if(index==BUS_INSERT) return INSERT_TYPES.length-1;
+        if (index>=EXT) switch ((index-EXT)%EXT_STRIDE) {
+            case PACKET_LENGTH: return 500;
+            case WORD: return WORDS.length-1;
+            case DIVIDE: return 16;
+            case HOLDOFF: return 400;
+            case WIDTH: return 160;
+            case TUNER_HOLD: return 1600;
+            default: return 100;
+        }
+        if (index>=RADIO) return 100;
+        if (index==RELAY_DELAY) return 240;
+        if (index==RELAY_HOPS) return 3;
+        if (index>=RELAY_HOLD) return 1;
+        if (index>=RELAY_MODE) return 3;
+        if (index>=PUCK_RATE) return index==PUCK_MASK ? 255 : index==PUCK_TOUCH ? 7 : 100;
+        if (index>=BUS_INSERT) return maximum(INSERT+index-BUS_INSERT);
+        if (index>=REACT) {
+            if (index==REACT) return 3;
+            if (index==ATTACK_MS) return 250;
+            if (index==RELEASE_MS) return 1500;
+            if (index==BUS_DEST) return NODES-1;
+            if (index>=DETAIL && index<BUS_SEND) switch ((index-DETAIL)%DETAIL_STRIDE) {
+                case FISSURE_FREE: case BODY_TYPE: case SHIFT_FREE: case ARMED: return 1;
+                case SHIFT_HZ: return 300;
+                case RING_TIME: case LOOKBACK: return 2000;
+                case CUT_LENGTH: return 1500;
+            }
+            return 100;
+        }
         if (index >= INSERT) {
             switch ((index - INSERT) % INSERT_STRIDE) {
-                case INSERT_TYPE: return INSERT_TYPES.length - 1;
+                case INSERT_TYPE: return BAY_TYPES.length - 1;
                 case INSERT_BYPASS: return 1;
                 case INSERT_TRIM: return 6;
                 default: return 100;
@@ -138,6 +272,8 @@ final class FizrState {
         if (index >= NODE && index < GLOBAL && (index - NODE) % STRIDE == KIND) return ENGINES.length - 1;
         return 100;
     }
+
+    private static int wireMaximum(int field) { return field==0 ? 32 : field==1 ? 100 : 1; }
 
     boolean set(int index, int next) {
         next = Math.max(minimum(index), Math.min(maximum(index), next));
@@ -197,7 +333,7 @@ final class FizrState {
 
     String encode() {
         StringBuilder result = new StringBuilder("1");
-        for (int v : value) result.append(',').append(v);
+        for (int i=0; i<COUNT; i++) result.append(',').append((i==PUCK_TOUCH || (i>=RELAY_HOLD && i<RELAY_HOPS)) ? 0 : value[i]);
         return result.toString();
     }
 
@@ -206,12 +342,15 @@ final class FizrState {
         if (data == null) return state;
         String[] items = data.split(",", -1);
         int size = items.length - 1;
-        if ((size != COUNT && size != INSERT && size != DELAY_TONE && size != DELAY_SEND && size != PAN_END && size != PAN_ROTATION && size != RESPONSE) || !items[0].equals("1")) return state;
+        if ((size != COUNT && size != BAY && size != EXT && size != NATURE && size != RADIO && size != RELAY_MODE && size != PUCK_WINDOW && size != PUCK_GRAIN && size != PUCK_RATE && size != LEGACY_COUNT && size != INSERT && size != DELAY_TONE && size != DELAY_SEND && size != PAN_END && size != PAN_ROTATION && size != RESPONSE) || !items[0].equals("1")) return state;
         try {
             for (int i = 0; i < size; i++) {
                 int value = Integer.parseInt(items[i + 1]);
                 state.set(i, size == DELAY_TONE ? migrateSend(i, value) : value);
             }
+            state.value[PUCK_TOUCH] = 0;
+            Arrays.fill(state.value,RELAY_HOLD,RELAY_HOPS,0);
+            if (size == PUCK_GRAIN) state.value[PUCK_GRAIN] = 0; // Preserve pre-grain puck performances.
             if (size < PAN_END) state.value[PAN_MODE] = 0;
             int occupied = 0;
             for (int i = 0; i < NODES; i++) occupied |= 1 << state.value[PAN_SLOT + i];

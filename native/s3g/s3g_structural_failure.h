@@ -22,6 +22,7 @@ struct StructuralFailureParams {
     float highDetail = 0.5f;
     float consequence = 0.0f;
     float mass = 0.5f;
+    float fatigueGain = 1.f, recoveryRate = 1.f;
     StructuralConsequence mode = StructuralConsequence::HingeFall;
 };
 
@@ -174,10 +175,10 @@ public:
                     * (0.10f + params.stiffness * 0.34f));
             const float fatigueDrive = std::max(0.0f,
                 loads_[generation] - thresholds_[generation] * 0.24f);
-            fatigue_[generation] += fatigueDrive * dt
+            fatigue_[generation] += fatigueDrive * dt * params.fatigueGain
                 * (0.05f + params.damage * 0.32f);
             fatigue_[generation] = std::max(0.0f,
-                fatigue_[generation] - dt
+                fatigue_[generation] - dt * params.recoveryRate
                     * (0.0008f + params.toughness * 0.0032f));
             const float plateConsequenceThreshold =
                 params.mode == StructuralConsequence::PlateRupture

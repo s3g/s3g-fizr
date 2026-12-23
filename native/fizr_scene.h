@@ -98,14 +98,23 @@ public:
         limit_ = 1;
     }
 
-    void strike(unsigned mask, bool fracture) noexcept {
-        for (auto& deck : decks_) {
-            if (deck.audible()) deck.engine.strike(mask, fracture);
+    void gesture(int id, unsigned mask) noexcept {
+        if (relayEvent(id) || Gesture::decode(id).kind == 2) {
+            decks_[lead_].engine.gesture(id, mask);
+        } else {
+            for (auto& deck : decks_) if (deck.audible()) deck.engine.gesture(id, mask);
         }
     }
 
-    void reseed() noexcept { strike(0xffu, false); }
-    void restartClip() noexcept { decks_[lead_].setClip(decks_[lead_].slot); }
+    void strike(unsigned mask, bool fracture) noexcept { gesture(fracture ? FractureEvent : StrikeEvent, mask); }
+    void cut(unsigned mask) noexcept { gesture(CutEvent, mask); }
+
+    void reseed() noexcept {
+        for (auto& deck : decks_) {
+            if (deck.audible()) deck.engine.reseed();
+        }
+    }
+    void restartClip() noexcept { decks_[lead_].setClip(decks_[lead_].slot,true); }
 
     int playingClipSlot() const noexcept {
         const auto& deck = decks_[lead_];
@@ -116,7 +125,7 @@ public:
     int clipTick() const noexcept {
         const auto& deck = decks_[lead_];
         const auto* clip = clipFor(deck.slot);
-        return clip == nullptr ? 0 : ControlClip::tick(deck.clipFrame, clip->frames(rate_));
+        return ControlClip::tick(deck.clipFrame, clip ? clip->frames(rate_) : defaultClipFrames(rate_));
     }
 
     const Patch& controls() const noexcept { return decks_[lead_].engine.controls(); }
@@ -189,6 +198,7 @@ public:
     }
 
 private:
+    static int defaultClipFrames(int rate) noexcept { return 4 * rate; }
     struct Deck {
         Engine engine;
         Patch base{};
@@ -200,7 +210,9 @@ private:
         uint64_t lastUse = 0;
         bool loaded = false;
 
-        void setClip(int scene) noexcept {
+        void setClip(int scene, bool rewind=false) noexcept {
+            engine.cancelBursts();
+            if (!rewind || !engine.heldOrigins(base)) engine.cancelRelay();
             slot = scene;
             clipFrame = clipCountdown = 0;
             needsClipUpdate = true;
@@ -214,7 +226,12 @@ private:
                     hadClip = false;
                 }
                 engine.render(stereo, frames, running, scope);
-                if (running && clip != nullptr) clipFrame = (clipFrame + frames) % clip->frames(rate);
+                // Empty four-second clips have no library entry. Their clock must
+                // still advance so the first recorded gesture keeps its position.
+                if (running && slot >= 0) {
+                    const int period = clip ? clip->frames(rate) : defaultClipFrames(rate);
+                    clipFrame = (clipFrame + frames) % period;
+                }
                 return;
             }
 
@@ -226,14 +243,26 @@ private:
                 needsClipUpdate = false;
             }
             hadClip = true;
+            const unsigned heldOrigins=engine.heldOrigins(base);
             while (frames > 0) {
                 if (clipCountdown <= 0) {
                     auto applied = base;
                     clip->apply(applied, ControlClip::tick(clipFrame, period));
+                    // A finger or a held puck owns its three axes. Other clip lanes keep running.
+                    const int live = int(base[PuckTouch]);
+                    if (live) {
+                        constexpr int xs[]{PuckRate, PuckEdge, PuckGrain}, ys[]{PuckVoid, PuckSpace, PuckWindow};
+                        for (int i=0; i<3; ++i) if (live & (1<<i)) {
+                            applied[xs[i]]=base[xs[i]]; applied[ys[i]]=base[ys[i]];
+                            applied[PuckCutZ+i]=base[PuckCutZ+i];
+                        }
+                        applied[PuckTouch]=float(live | int(applied[PuckTouch]));
+                    }
+                    for (int n=0; n<Nodes; ++n) if (base[RelayHold+n] >= .5f) applied[RelayHold+n]=1;
                     if (applied != engine.controls()) engine.setPatch(applied);
                     clipCountdown = std::min(64, period - clipFrame);
                 }
-                const int count = std::min(frames, clipCountdown);
+                const int count = clip->playEvents(engine,clipFrame,period,std::min(frames,clipCountdown),heldOrigins);
                 engine.render(stereo, count, running, scope);
                 stereo += count * 2;
                 frames -= count;
@@ -296,6 +325,16 @@ private:
     }
 
     void transition(int next, const Patch& patch, int frames, int slot) noexcept {
+        auto& outgoingLead=decks_[lead_];
+        // Touch-up goes to the new lead. Clear physical gates on the fading
+        // deck here, while leaving its own recorded holds under clip control.
+        if (next!=lead_ && outgoingLead.engine.heldOrigins(outgoingLead.base)) {
+            std::fill_n(outgoingLead.base.begin()+RelayHold,Nodes,0.f);
+            auto applied=outgoingLead.engine.controls();
+            std::fill_n(applied.begin()+RelayHold,Nodes,0.f);
+            outgoingLead.engine.setPatch(applied);
+            outgoingLead.needsClipUpdate=true;
+        }
         auto& incoming = decks_[next];
         if (!incoming.loaded || incoming.base != patch || incoming.slot != slot) {
             incoming.engine.startScene(patch);

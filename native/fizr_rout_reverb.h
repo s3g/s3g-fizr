@@ -68,7 +68,7 @@ class RoutReverb {
     float slew = 0, dcCoefficient = 0, sinDelta = 0, cosDelta = 1, modulationDepth = 0;
     float sin = 0, cos = 1, tankL = 0, tankR = 0, bandwidth = 0, dcL = 0, dcR = 0;
     float damping = 0, feedback = 0, dampingTarget = 0, feedbackTarget = 0, width = 1;
-    int decayFrames = 0, remaining = 0, algorithm = 1, requested = 1, algorithmFade = 0;
+    int quietFrames = 0, remaining = 0, algorithm = 1, requested = 1, algorithmFade = 0;
     int preFrames = 0, nextPreFrames = 0, oldPreFrames = 0, preFade = 0;
 
 public:
@@ -113,7 +113,9 @@ public:
             roomTarget[i] = (float) std::pow(.001, room[i].length * 1000 / (rate * ms));
         }
         width = stereoWidth * .01f;
-        decayFrames = static_cast<int>(rate * (ms + 400.) / 1000.);
+        // Guard the pre-delay and tank transit time, even across quiet gaps.
+        // DECAY sets tank feedback; the measured tail determines when to stop.
+        quietFrames = rate * 3 / 4;
         if (remaining == 0) {
             algorithm = requested;
             preFrames = nextPreFrames;
@@ -126,7 +128,7 @@ public:
     bool ringing() const noexcept { return remaining > 0; }
 
     void process(float inputL, float inputR) noexcept {
-        if (std::abs(inputL) + std::abs(inputR) > 1e-9f) remaining = decayFrames;
+        if (std::abs(inputL) + std::abs(inputR) > 1e-9f) remaining = quietFrames;
         if (remaining == 0) { left = right = 0; return; }
 
         damping += slew * (dampingTarget - damping);
@@ -169,6 +171,7 @@ public:
         float nextCos = cos * cosDelta - sin * sinDelta;
         sin = sin * cosDelta + cos * sinDelta;
         cos = nextCos;
+        if (std::max(std::abs(left), std::abs(right)) > 1.e-6f) remaining = quietFrames;
         if (--remaining == 0) {
             resetNetwork();
             for (auto& line : pre) line.reset();

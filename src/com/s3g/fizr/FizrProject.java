@@ -10,7 +10,7 @@ import java.util.zip.CRC32;
 
 final class FizrProject {
     static final String EXT = ".fizr";
-    private static final int MAGIC = 0x46495a52, VERSION = 4, MAX_BYTES = 16 * 1024 * 1024;
+    private static final int MAGIC = 0x46495a52, VERSION = 9, MAX_BYTES = 16 * 1024 * 1024;
     static final int MAX_FILE_BYTES = MAX_BYTES + 16;
     final FizrState patch;
     final FizrScore score;

@@ -28,6 +28,7 @@ final class FizrPatchView extends View {
     private final FizrAnalysisDisplay analysis;
     private final FizrCanvasButton brushTab, routeTab;
     private final FizrUpperMix upperMix;
+    final FizrFractureRelay relay;
     private final FizrNodeMeters nodeMeters;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path cable = new Path();
@@ -51,6 +52,7 @@ final class FizrPatchView extends View {
         brushTab = FizrCanvasButton.tab(this, "BRUSH");
         routeTab = FizrCanvasButton.tab(this, "ROUTE");
         pan = new FizrPanRing(activity);
+        relay = new FizrFractureRelay(app, this);
         upperMix = new FizrUpperMix(this, app);
         nodeMeters = new FizrNodeMeters(app);
         analysis = new FizrAnalysisDisplay(context);
@@ -58,13 +60,14 @@ final class FizrPatchView extends View {
         wirePaint.setStrokeJoin(Paint.Join.ROUND);
         wirePaint.setStrokeCap(Paint.Cap.ROUND);
         setClickable(true);
+        setDefaultFocusHighlightEnabled(false); // The matrix draws its own focus mark.
         setBackgroundColor(BACK);
         setContentDescription("Feedback matrix. Sources are columns, destinations are rows.");
     }
 
     void viewChanged() {
         finishGesture();
-        setContentDescription(app.mixerOpen ? (app.mixSends ? "Eight paired node sends and stereo effect returns" : "Eight node mixer and stereo output") : app.meterSurface ? "Meters: nodes and stereo mix" : app.wires ? "Feedback wires. Drag from source to destination."
+        setContentDescription(app.mixerOpen ? (app.mixSends ? "Eight paired node sends and stereo effect returns" : "Eight node mixer and stereo output") : app.relaySurface ? "Fracture Relay: eight playable node traces, node responses, hops and travel time" : app.meterSurface ? "Meters: nodes and stereo mix" : app.wires ? "Feedback wires. Drag from source to destination."
                 : "Feedback matrix. Sources are columns, destinations are rows.");
         invalidate();
     }
@@ -149,8 +152,9 @@ final class FizrPatchView extends View {
         int save = canvas.save();
         canvas.translate(left, top);
         canvas.scale(scale, scale);
-        if (app.mixerOpen || app.meterSurface) {
+        if (app.mixerOpen || app.meterSurface || app.relaySurface) {
             if (app.mixerOpen) upperMix.mixer(canvas, scale);
+            else if (app.relaySurface) relay.draw(canvas);
             else upperMix.meters(canvas, analysis, nodeMeters, scale);
             canvas.restoreToCount(save);
             return;
@@ -447,6 +451,7 @@ final class FizrPatchView extends View {
 
     @Override public boolean onTouchEvent(MotionEvent event) {
         if (app.mixerOpen || app.meterSurface) return upperMix.touch(event, left, top, scale);
+        if (app.relaySurface) return relay.touch(event, left, top, scale);
         int action = event.getActionMasked();
         if (action == MotionEvent.ACTION_DOWN) {
             float x = (event.getX() - left) / scale, y = (event.getY() - top) / scale;
@@ -595,6 +600,11 @@ final class FizrPatchView extends View {
     }
 
     void finishGesture() {
+        relay.finish();
+        finishOtherGestures();
+    }
+
+    void finishOtherGestures() {
         upperMix.finish();
         if (pointer < 0) return;
         if (editingPan) pan.finish();

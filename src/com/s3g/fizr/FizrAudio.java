@@ -61,8 +61,8 @@ final class FizrAudio implements AutoCloseable {
     void stop() { if (handle != 0) stop(handle); }
     boolean pauseComplete() { return handle == 0 || pauseComplete(handle); }
     void run(boolean enabled) { if (handle != 0) run(handle, enabled); }
-    void strike(int node, boolean fracture) { if (handle != 0) strike(handle, 1 << node, fracture); }
-    void reseed() { if (handle != 0) strike(handle, (1 << FizrState.NODES) - 1, false); }
+    void playGesture(int event, int mask) { if (handle != 0) gesture(handle, event, mask); }
+    void reseed() { playGesture(FizrClip.STRIKE_EVENT, (1 << FizrState.NODES) - 1); }
     void clear() { if (handle != 0) clear(handle); }
     void meter(float[] data) { if (handle != 0) meter(handle, data); }
     void captureWires(boolean enabled) { if (handle != 0) captureWires(handle, enabled); }
@@ -98,7 +98,7 @@ final class FizrAudio implements AutoCloseable {
     private static native void holdSequence(long handle, boolean paused);
     private static native void sequence(long handle, boolean enabled);
     private static native int readScene(long handle, float[] output, int slot);
-    private static native void strike(long handle, int mask, boolean fracture);
+    private static native void gesture(long handle, int event, int mask);
     private static native void clear(long handle);
     private static native void meter(long handle, float[] output);
     private static native void captureWires(long handle, boolean enabled);

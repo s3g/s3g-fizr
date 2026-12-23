@@ -99,8 +99,12 @@ public:
         if (publish) publishClips();
     }
 
-    void restartClip() noexcept { restartClip_.store(true); }
-    int clipTick() const noexcept { return clipTick_.load(std::memory_order_relaxed); }
+    void restartClip() noexcept { restartClip_.fetch_add(1); }
+    int clipTick() const noexcept {
+        // A touch can arrive before the callback acknowledges the new take.
+        if (publishedRestart_.load(std::memory_order_acquire)!=restartClip_.load()) return 0;
+        return clipTick_.load(std::memory_order_relaxed);
+    }
 
     void sequence(bool enabled) noexcept {
         const unsigned previous = transport_.load(std::memory_order_relaxed);
@@ -136,14 +140,22 @@ public:
         if (run) pauseComplete_.store(false);
         running_.store(run);
     }
-    void strike(unsigned mask, bool crack) noexcept {
-        (crack ? fractures_ : strikes_).fetch_or(mask);
+    void gesture(int event, unsigned nodes) noexcept {
+        if (!fizr::clipEvent(event)) return;
+        const int kind = fizr::Gesture::decode(event).kind;
+        unsigned pending = 0;
+        for (int n = 0; n < fizr::Nodes; ++n) {
+            if (!(nodes & (1u << n))) continue;
+            const int slot = kind * fizr::Nodes + n;
+            gestures_[slot].store(event, std::memory_order_relaxed);
+            pending |= 1u << slot;
+        }
+        pendingGestures_.fetch_or(pending, std::memory_order_release);
     }
 
     void clear() noexcept {
         running_.store(false);
-        strikes_.store(0);
-        fractures_.store(0);
+        pendingGestures_.store(0);
         clear_.store(true);
     }
 
@@ -255,11 +267,12 @@ private:
             appliedTransport_ = transport;
         }
         const bool sequencing = running && (transport & 1u) != 0 && player_.ready();
-        // Keep the sounding scene's return parameters through a footer pause in Sequence.
-        // The working patch can be restored on the first running callback.
-        if (!running && wasSequencing_) resumePatch_ = true;
+        // A live clip can automate return levels, delay time and reverb type just
+        // like a sequence. Preserve the sounding decks while their sends drain,
+        // even if the UI publishes the stored scene again after Pause.
+        if (!running && wasRunning_) resumePatch_ = true;
         const bool restoreNow = running && resumePatch_;
-        const bool holdReturnSettings = !running && resumePatch_;
+        const bool holdReturnSettings = !running && resumePatch_ && engine_.pendingAudio();
         if (holdReturnSettings && patchUpdated) engine_.setOutput(workingPatch_[fizr::Level]);
         if (!sequencing && !holdReturnSettings && (patchUpdated || wasSequencing_ || restoreNow)) {
             resumePatch_ = false;
@@ -278,15 +291,21 @@ private:
             resumePatch_ = false;
             engine_.setPatch(workingPatch_, workingSlot_);
         }
-        if (restartClip_.exchange(false)) engine_.restartClip();
+        const unsigned restart=restartClip_.load();
+        if (restart!=publishedRestart_.load(std::memory_order_relaxed)) engine_.restartClip();
         if (clear_.exchange(false)) {
             engine_.resetSignal();
             wasRunning_ = false;
         }
         if (running && !wasRunning_) engine_.reseed();
         wasRunning_ = running;
-        engine_.strike(strikes_.exchange(0), false);
-        engine_.strike(fractures_.exchange(0), true);
+        unsigned pending = pendingGestures_.exchange(0, std::memory_order_acquire);
+        while (pending) {
+            const int slot = __builtin_ctz(pending);
+            pending &= pending - 1;
+            const int event = gestures_[slot].exchange(0, std::memory_order_relaxed);
+            if (event && running) engine_.gesture(event, 1u << (slot % fizr::Nodes));
+        }
         const bool capture = running && showWires_.load(std::memory_order_relaxed);
         if (capturingWires_ != capture) {
             wireScope_.reset();
@@ -309,12 +328,13 @@ private:
         if (captureAudio) capture_.write(data, frames, rate_, stamp.tv_sec * 1000000LL + stamp.tv_nsec / 1000);
         analysis_.write(data, frames);
         clipTick_.store(engine_.clipTick(), std::memory_order_relaxed);
+        publishedRestart_.store(restart, std::memory_order_release);
         const auto current = engine_.readout();
         for (int i = 0; i < fizr::Readout; ++i) readout_[i].store(current[i], std::memory_order_relaxed);
     }
 
     fizr::ClipLibrary clips_;
-    std::atomic<bool> restartClip_{false};
+    std::atomic<unsigned> restartClip_{0}, publishedRestart_{0};
     std::atomic<int> clipTick_{0}, slotMailbox_{-1};
 
     fizr::CaptureQueue capture_;
@@ -335,7 +355,8 @@ private:
     std::array<std::atomic<float>, fizr::ScenePacketSize> programMailbox_{};
     std::array<std::atomic<float>, fizr::Parameters> sceneControls_{};
     std::atomic<bool> running_{false}, clear_{false}, showWires_{false};
-    std::atomic<unsigned> strikes_{0}, fractures_{0};
+    std::array<std::atomic<int>, 4 * fizr::Nodes> gestures_{};
+    std::atomic<unsigned> pendingGestures_{0};
     bool workingFadeChangedRoutes_ = false;
     std::atomic<bool> fadeChangedRoutesMailbox_{false};
     std::atomic<int> sequence_{0}, fadeMailbox_{-1}, routeFadeMailbox_{-1}, error_{0};
@@ -357,8 +378,8 @@ extern "C" JNIEXPORT jint JNICALL JNI_NAME(start)(JNIEnv*, jclass, jlong handle)
 extern "C" JNIEXPORT void JNICALL JNI_NAME(stop)(JNIEnv*, jclass, jlong handle) { from(handle)->stop(); }
 extern "C" JNIEXPORT jboolean JNICALL JNI_NAME(pauseComplete)(JNIEnv*, jclass, jlong handle) { return from(handle)->pauseComplete(); }
 extern "C" JNIEXPORT void JNICALL JNI_NAME(run)(JNIEnv*, jclass, jlong handle, jboolean run) { from(handle)->run(run); }
-extern "C" JNIEXPORT void JNICALL JNI_NAME(strike)(JNIEnv*, jclass, jlong handle, jint mask, jboolean crack) {
-    from(handle)->strike(mask & 0xffu, crack);
+extern "C" JNIEXPORT void JNICALL JNI_NAME(gesture)(JNIEnv*, jclass, jlong handle, jint event, jint mask) {
+    from(handle)->gesture(event, mask & 0xffu);
 }
 extern "C" JNIEXPORT void JNICALL JNI_NAME(clear)(JNIEnv*, jclass, jlong handle) { from(handle)->clear(); }
 extern "C" JNIEXPORT jint JNICALL JNI_NAME(rate)(JNIEnv*, jclass, jlong handle) { return from(handle)->rate(); }
@@ -386,11 +407,12 @@ extern "C" JNIEXPORT void JNICALL JNI_NAME(clip)(JNIEnv* env, jclass, jlong hand
     for (int i = 0; i < count; ++i) {
         const int offset = 2 + 3 * i;
         const float nextParam = packet[offset], nextTick = packet[offset + 1];
-        if (!std::isfinite(nextParam) || nextParam < 0.f || nextParam >= fizr::Parameters
+        if (!std::isfinite(nextParam) || nextParam < 0.f || (nextParam >= fizr::Parameters && (nextParam >= fizr::BurstEnd || !fizr::clipEvent(int(nextParam))))
                 || nextParam == fizr::Level || nextParam < param || !std::isfinite(nextTick)
                 || nextTick < 0.f || nextTick >= fizr::ClipTicks || !std::isfinite(packet[offset + 2])
                 || std::floor(nextParam) != nextParam || std::floor(nextTick) != nextTick
                 || (nextParam == param && nextTick <= tick)) return;
+        if (nextParam>=fizr::StrikeEvent && (packet[offset+2]<1 || packet[offset+2]>255 || std::floor(packet[offset+2])!=packet[offset+2])) return;
         param = static_cast<int>(nextParam);
         tick = static_cast<int>(nextTick);
     }
