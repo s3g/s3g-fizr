@@ -23,6 +23,7 @@ public final class FizrPanelCheck extends Instrumentation {
     private FizrActivity app;
     private FizrPanel panel;
     private View upper;
+    private int spectrumXruns;
     private final Rect firstRow = new Rect(), footer = new Rect(), clipKey = new Rect(), opener = new Rect();
 
     @Override public void onCreate(Bundle args) { super.onCreate(args); start(); }
@@ -66,7 +67,7 @@ public final class FizrPanelCheck extends Instrumentation {
             checkTransportTails();
             checkInsertLoopGuard();
             int xruns=checkFullInsertBay();
-            report.putString("stream", "PASS: 24 active insert slots on Thor, XRUN delta "+xruns+"; Run/Pause delay, Room and Plate captures, twelve engine editors, factory scene import and recall, sound copying and variation, panels, clips, held relay loops and release, held recording from tick zero, multi-touch sweeps and automated slider drags");
+            report.putString("stream", "PASS: spectral meter XRUN delta "+spectrumXruns+"; 24 active insert slots on Thor, XRUN delta "+xruns+"; Run/Pause delay, Room and Plate captures, twelve engine editors, factory scene import and recall, sound copying and variation, panels, clips, held relay loops and release, held recording from tick zero, multi-touch sweeps and automated slider drags");
             finish(Activity.RESULT_OK, report);
         } catch (Throwable failure) {
             report.putString("stream", android.util.Log.getStackTraceString(failure));
@@ -494,6 +495,7 @@ public final class FizrPanelCheck extends Instrumentation {
         idle();
     }
     private void checkBaySurface() {
+        upperPress("RPHAS"); ui(()->check(control("CENTER").isEnabled() && control("FALL").isEnabled(),"Reactive node insert editor"));
         upperPress("MDLY"); ui(()->check(control("DEPTH").isEnabled(),"Modulated delay label"));
         upperPress("FSHFT"); ui(()->check(control("FINE").isEnabled(),"Frequency shifter label"));
         upperPress("RELAY"); press("SLOT B"); upperPress("ECHO");
@@ -523,6 +525,8 @@ public final class FizrPanelCheck extends Instrumentation {
         press("PATCH"); press("STRUCTURE"); press("HUB"); press("3"); press("APPLY");
         ui(()->check(app.patch.value[FizrState.route(5,2)]!=0 && control("UNDO").isEnabled(),"Hub action"));
         press("UNDO"); press("RETURN");
+        press("RPHAS");
+        ui(()->check(app.reactiveReturnVisible() && control("RISE").isEnabled() && control("DEPTH").isEnabled(),"Reactive internal return editor"));
         for (String effect : new String[]{"DRY", "WOOL", "RELAY", "PHASE", "THROAT"}) press(effect);
         ui(() -> {
             Rect send = bounds(control("NODE SEND")), to = bounds(control("RETURN TO")), gain = bounds(control("RETURN GAIN"));
@@ -970,12 +974,23 @@ public final class FizrPanelCheck extends Instrumentation {
         ui(() -> check(app.mixerOpen && !app.mixPanPage, "MIX kept the previous Pan subpage"));
         press("MOTION");
         ui(() -> check(app.meterSurface && app.route==route, "Motion lost selected surface or route"));
-        upperTap(672,50);
-        ui(() -> check(!app.meterMix, "Nodes meter tab"));
+        upperTap(524,50);
+        ui(() -> check(app.meterPage == FizrActivity.LEVEL_METERS, "Level meter tab"));
+        ui(() -> { app.edit(FizrState.OUT,30,true); app.strike(false); });
+        SystemClock.sleep(450);
         image("node-meters",upper);
+        upperTap(672,50);
+        ui(() -> check(app.meterPage == FizrActivity.SPECTRUM_METERS, "Node spectrum tab"));
+        int[] spectrumStart = new int[1];
+        ui(() -> { app.strike(false); spectrumStart[0] = app.audioXruns(); });
+        SystemClock.sleep(2200);
+        ui(() -> { check(app.running && app.audioRate()>0,"Spectrum needs active audio");
+            spectrumXruns = app.audioXruns() - spectrumStart[0]; });
+        image("node-spectrum",upper);
         upperTap(830,50);
-        ui(() -> { app.edit(FizrState.OUT,12,true); app.strike(false); });
-        SystemClock.sleep(1300);
+        ui(() -> check(app.meterPage == FizrActivity.MIX_METERS, "Mix meter tab"));
+        ui(() -> { app.edit(FizrState.OUT,30,true); app.strike(false); });
+        SystemClock.sleep(3200);
         image("analysis",upper);
         press("Ⅱ PAUSE");
         press("MIX"); press("SENDS"); press("4");

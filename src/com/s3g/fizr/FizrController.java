@@ -63,7 +63,7 @@ final class FizrController {
                 if (app.mixerOpen && app.mixSends)
                     app.selectSend(app.sendFocus + (code == KEYCODE_DPAD_RIGHT ? 1 : -1));
                 else if (app.mixerOpen) app.selectNode(Math.max(0, Math.min(NODES - 1, app.node + (code == KEYCODE_DPAD_RIGHT ? 1 : -1))));
-                else app.setMeterMix(code == KEYCODE_DPAD_RIGHT);
+                else app.setMeterPage(app.meterPage + (code == KEYCODE_DPAD_RIGHT ? 1 : -1));
             } else if (app.mixerOpen && first && code == KEYCODE_BUTTON_B) app.setMixerOpen(false);
             else if (app.mixerOpen && down && (code == KEYCODE_DPAD_UP || code == KEYCODE_DPAD_DOWN)) {
                 int param = app.mixSends ? FizrUpperMix.sendParameter(app.sendFocus) : node(app.node, LEVEL);

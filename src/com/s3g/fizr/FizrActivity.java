@@ -112,8 +112,11 @@ public final class FizrActivity extends Activity implements DisplayManager.Displ
     int soundVariationPercent = FizrNodeSound.DEFAULT_RANGE;
     private FizrPanel fallback, deck;
     private Presentation lower;
-    private boolean visible, focusHeld, analysisCapture;
-    boolean meterSurface, relaySurface, meterMix = true, mixerOpen, helpers = true;
+    static final int LEVEL_METERS = 0, SPECTRUM_METERS = 1, MIX_METERS = 2;
+    int meterPage = MIX_METERS;
+    private int analysisChannels;
+    private boolean visible, focusHeld;
+    boolean meterSurface, relaySurface, mixerOpen, helpers = true;
     boolean clipEditMixer;
     private long nextStatus;
 
@@ -134,7 +137,8 @@ public final class FizrActivity extends Activity implements DisplayManager.Displ
         meterSurface = prefs.getBoolean("meterSurface", false);
         relaySurface = !meterSurface && prefs.getBoolean("relaySurface", prefs.getBoolean("puckSurface",false));
         helpers = prefs.getBoolean("helpers", true);
-        meterMix = prefs.getBoolean("meterMix", true);
+        meterPage = Math.max(LEVEL_METERS, Math.min(MIX_METERS, prefs.getInt("meterPage",
+                prefs.getBoolean("meterMix", true) ? MIX_METERS : LEVEL_METERS)));
         editMotion = prefs.getBoolean("editMotion", false);
         padEditsRoute = prefs.getBoolean("padEditsRoute", false) || prefs.getBoolean("trim", false);
         route = Math.max(0, Math.min(FizrState.ROUTES - 1, prefs.getInt("route", 0)));
@@ -295,9 +299,10 @@ public final class FizrActivity extends Activity implements DisplayManager.Displ
         if (running && showWireScope()) audio.readWires(wireSignals);
         if (recordClipSlot >= 0 || recording.active() || controlClipPage) panel().status();
         long now = android.os.SystemClock.uptimeMillis();
-        boolean analysis = meterSurface && meterMix && !mixerOpen && arrangement == null && soundEditor == null && insertBay == null;
-        setAnalysisCapture(analysis && outputActive());
-        if (analysis) graph.updateAnalysis(audio, analysisCapture, now);
+        boolean analysis = meterSurface && !mixerOpen && arrangement == null && soundEditor == null && insertBay == null;
+        int channels = meterPage == LEVEL_METERS ? (FizrState.NODES | 2) : meterPage == MIX_METERS ? 2 : FizrState.NODES;
+        setAnalysisCapture(analysis && outputActive() ? channels : 0);
+        if (analysis) graph.updateAnalysis(audio, analysisChannels != 0, now);
         if (!fileNotice.isEmpty() && now >= noticeUntil) {
             fileNotice = "";
             panel().status();
@@ -315,10 +320,10 @@ public final class FizrActivity extends Activity implements DisplayManager.Displ
         ui.postDelayed(tick, running || audio.rate() != 0 ? 33 : 125);
     }
 
-    private void setAnalysisCapture(boolean enabled) {
-        if (analysisCapture == enabled) return;
-        analysisCapture = enabled;
-        audio.captureAnalysis(enabled);
+    private void setAnalysisCapture(int channels) {
+        if (analysisChannels == channels) return;
+        analysisChannels = channels;
+        audio.captureAnalysis(channels);
     }
 
     private void updateControlPreview() {
@@ -419,7 +424,7 @@ public final class FizrActivity extends Activity implements DisplayManager.Displ
         controller.reset();
         stopClipRecord();
         finishSequence(true);
-        setAnalysisCapture(false);
+        setAnalysisCapture(0);
         graph.clearAnalysis();
         graph.clearRouteFades();
         score = project.score;
@@ -491,8 +496,13 @@ public final class FizrActivity extends Activity implements DisplayManager.Displ
         saveInterface();
     }
 
-    void setMeterMix(boolean mix) {
-        meterMix = mix;
+    void setMeterPage(int page) {
+        int next = Math.max(LEVEL_METERS, Math.min(MIX_METERS, page));
+        if (meterPage == next) return;
+        setAnalysisCapture(0);
+        meterPage = next;
+        graph.clearAnalysis();
+        graph.viewChanged();
         saveInterface();
         graph.invalidate();
         panel().refresh();
@@ -601,6 +611,11 @@ public final class FizrActivity extends Activity implements DisplayManager.Displ
         if (arrangement != null) arrangement.refresh();
     }
 
+    boolean reactiveReturnVisible() { return panel()!=null && panel().showingReturn() && displayedValue(FizrState.BUS_INSERT)==FizrState.BUS_REACTIVE; }
+    float phaseMarker(int base,int meter) {
+        float rest=displayedValue(base)*(.0425f/7.f);
+        return running && telemetry[meter]>0 ? telemetry[meter] : rest;
+    }
     boolean panVisible() { return page == FizrPanel.MIX_PAGE && mixPanPage && !mixerOpen && !meterSurface && !relaySurface; }
 
     void setMixPanPage(boolean pan) {
@@ -1234,7 +1249,7 @@ public final class FizrActivity extends Activity implements DisplayManager.Displ
     }
 
     private void saveInterface() {
-        prefs.edit().putBoolean("relaySurface", relaySurface).putBoolean("meterSurface", meterSurface).putBoolean("meterMix", meterMix).putBoolean("wires", wires).putBoolean("trim", padEditsRoute)
+        prefs.edit().putBoolean("relaySurface", relaySurface).putBoolean("meterSurface", meterSurface).putInt("meterPage", meterPage).putBoolean("wires", wires).putBoolean("trim", padEditsRoute)
                 .putBoolean("editMotion", editMotion).putBoolean("padEditsRoute", padEditsRoute)
                 .putInt("route", route).apply();
     }
@@ -1270,7 +1285,7 @@ public final class FizrActivity extends Activity implements DisplayManager.Displ
         audio.run(false);
         graph.relay.finish();
         if (relaySurface) graph.finishGesture();
-        setAnalysisCapture(false);
+        setAnalysisCapture(0);
         stopClipRecord();
         running = false;
         hasClipPreview = false;

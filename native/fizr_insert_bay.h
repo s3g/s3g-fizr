@@ -7,7 +7,8 @@ namespace fizr {
 
 class BayModule {
 public:
-    enum { Echo=5, Comb, ModDelay, FrequencyShift };
+    enum { Echo=5, Comb, ModDelay, FrequencyShift, ReactivePhase };
+    float reactivePosition() const { return active_==ReactivePhase ? legacy_.reactivePosition() : 0.f; }
     void prepare(int rate) {
         rate_=rate;
         buffer_.assign(rate+4,0.f);
@@ -18,14 +19,15 @@ public:
     void reset() {
         active_=wanted_; applyControls(); fade_=1;
         legacy_.reset(rate_);
-        if(active_<Echo) legacy_.set(legacySettings_.data(),true);
+        if(usesNodeInsert()) legacy_.set(legacySettings_.data(),true,reactive_.data());
         clearHistory();
     }
-    void set(const float* slot,const float* fx,bool immediate) {
-        wanted_=slot[1]>.5f ? 0 : std::clamp(int(slot[0]),0,int(FrequencyShift));
+    void set(const float* slot,const float* fx,bool immediate,const float* reactive=nullptr) {
+        if(reactive) std::copy_n(reactive,4,reactive_.begin());
+        wanted_=slot[1]>.5f ? 0 : std::clamp(int(slot[0]),0,int(ReactivePhase));
         // Preserve the original slot's processor-specific macros, trim and bypass.
         std::copy_n(slot,NodeInsert::Stride,legacySettings_.begin());
-        if(wanted_>=Echo) legacySettings_[0]=0;
+        if(wanted_>=Echo) legacySettings_[0]=wanted_==ReactivePhase?float(NodeInsert::ReactivePhase):0.f;
         if(wanted_==Echo) {
             pending_={fx[0]*.001f*rate_,fx[1]*.01f,1.f-.96f*fx[2],fx[3],0};
         } else if(wanted_==Comb) {
@@ -42,7 +44,7 @@ public:
         pendingTrim_=std::pow(10.f,slot[2]/20.f);
         if(active_==wanted_ || immediate) applyControls();
         if(immediate) { active_=wanted_; fade_=1; clearHistory(); }
-        if(active_==wanted_ && active_<Echo) legacy_.set(legacySettings_.data(),immediate);
+        if(active_==wanted_ && usesNodeInsert()) legacy_.set(legacySettings_.data(),immediate,reactive_.data());
     }
     bool ringing() const { return tail_>0; }
     float process(float dry) {
@@ -50,11 +52,11 @@ public:
             fade_=std::max(0.f,fade_-fadeStep_);
             if(fade_==0) {
                 active_=wanted_; applyControls(); clearHistory();
-                if(active_<Echo) legacy_.set(legacySettings_.data(),true);
+                if(usesNodeInsert()) legacy_.set(legacySettings_.data(),true,reactive_.data());
             }
         } else if(fade_<1) fade_=std::min(1.f,fade_+fadeStep_);
         if(!active_) return dry;
-        if(active_<Echo) return dry+fade_*(legacy_.process(dry)-dry);
+        if(usesNodeInsert()) return dry+fade_*(legacy_.process(dry)-dry);
         for(int i=0;i<5;i++) current_[i]+=(target_[i]-current_[i])*slew_;
         trim_+=(targetTrim_-trim_)*slew_;
         float wet=0;
@@ -120,6 +122,8 @@ private:
         write_=valid_=tail_=parity_=ticks_=0; damp_=sine_=delayed_=0; cosine_=1;
         real_={}; imag_={}; current_=target_; trim_=targetTrim_;
     }
+    bool usesNodeInsert() const { return active_<Echo || active_==ReactivePhase; }
+    std::array<float,4> reactive_{};
     NodeInsert legacy_;
     std::array<float,NodeInsert::Stride> legacySettings_{};
     std::vector<float> buffer_;
@@ -156,7 +160,8 @@ public:
             c.clearDetector(); c.returnMix=1;
         }
     }
-    void set(int node,int slot,const float* p,const float* fx,bool immediate) { modules_[node][slot].set(p,fx,immediate); }
+    float reactivePosition(int n,int s) const { return modules_[n][s].reactivePosition(); }
+    void set(int node,int slot,const float* p,const float* fx,bool immediate,const float* reactive=nullptr) { modules_[node][slot].set(p,fx,immediate,reactive); }
     void wire(int jack,int source,float level,bool replace,bool immediate) {
         auto& c=cables_[jack];
         source=std::clamp(source,0,32);

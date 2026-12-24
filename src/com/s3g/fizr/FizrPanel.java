@@ -266,6 +266,15 @@ final class FizrPanel extends LinearLayout {
         addBody(options);
     }
 
+    boolean showingReturn() { return page==0 && patchTab==2 && !app.controlClipPage; }
+
+    private void reactiveControl(LinearLayout row,int base,int field) {
+        int id=base+field;
+        Fader f=fader(row,REACTIVE_LABELS[field],0,100,()->app.displayedValue(id),
+                v->app.edit(id,v,false),()->DEFAULTS.value[id],v->reactiveValue(field,v));
+        f.base=()->app.patch.value[id]; f.slider.setKeyProgressIncrement(1);
+    }
+
     private void returnPage() {
         nodeRow();
         LinearLayout routing = row();
@@ -280,7 +289,12 @@ final class FizrPanel extends LinearLayout {
             final int type=i;
             choice(processors,type==0?"DRY":INSERT_TYPES[i],()->app.edit(BUS_INSERT,type,true),()->app.displayedValue(BUS_INSERT)==type?1:0);
         }
+        choice(processors,"RPHAS",()->app.edit(BUS_INSERT,BUS_REACTIVE,true),()->app.displayedValue(BUS_INSERT)==BUS_REACTIVE?1:0);
         addBody(processors);
+        LinearLayout response=row();
+        for(int i=0;i<4;i++) reactiveControl(response,REACTIVE_BUS,i);
+        showWhen(response,()->app.displayedValue(BUS_INSERT)==BUS_REACTIVE);
+        addBody(response);
         for (int processor = 1; processor < INSERT_TYPES.length; processor++) {
             final int type = processor;
             LinearLayout macros=row();
@@ -357,11 +371,12 @@ final class FizrPanel extends LinearLayout {
         for(int type=1;type<BAY_TYPES.length;type++) {
             final int kind=type;
             boolean classic=type<INSERT_TYPES.length;
-            String[] names=classic?INSERT_LABELS[type]:FX_LABELS[type-5];
+            String[] names=type==BAY_REACTIVE?REACTIVE_LABELS:classic?INSERT_LABELS[type]:FX_LABELS[type-5];
             LinearLayout first=row(),second=row();
             for(int i=0;i<names.length;i++) {
-                final int id=classic?slot+INSERT_MACROS+3*(type-1)+i:bayFx(n,s)+FX_START[type-5]+i;
                 LinearLayout target=i<(names.length+1)/2?first:second;
+                if(type==BAY_REACTIVE) { reactiveControl(target,reactiveSlot(n,s),i); continue; }
+                final int id=classic?slot+INSERT_MACROS+3*(type-1)+i:bayFx(n,s)+FX_START[type-5]+i;
                 if(classic) parameter(target,names[i],()->id);
                 else {
                     final String unit=FX_UNITS[type-5][i];

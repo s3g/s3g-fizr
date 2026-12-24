@@ -34,7 +34,7 @@ final class FizrState {
             PUCK_CUT_Z=PUCK_WINDOW+1, PUCK_SPLICE_Z=PUCK_WINDOW+2, PUCK_GRAIN_Z=PUCK_WINDOW+3, RELAY_MODE=PUCK_GRAIN_Z+1, RELAY_HOLD=RELAY_MODE+NODES,
             RELAY_HOPS=RELAY_HOLD+NODES, RELAY_DELAY=RELAY_HOPS+1, RADIO=RELAY_DELAY+1, RADIO_STRIDE=6, NATURE=RADIO+NODES*RADIO_STRIDE,
             NATURE_STRIDE=11, EXT=NATURE+NODES*NATURE_STRIDE, EXT_STRIDE=20, BAY=EXT+NODES*EXT_STRIDE, BAY_FX=BAY+2*NODES*INSERT_STRIDE,
-            BAY_WIRES=BAY_FX+3*NODES*16, COUNT=BAY_WIRES+4*NODES*3;
+            BAY_WIRES=BAY_FX+3*NODES*16, REACTIVE_BUS=BAY_WIRES+4*NODES*3, REACTIVE_SLOTS=REACTIVE_BUS+4, COUNT=REACTIVE_SLOTS+NODES*3*4;
     static final int REFLEX=0, RECOVER=1, FATIGUE=2, RECOVERY=3, DEBRIS=4, PACKET_LENGTH=5, WORD=6, REPEAT=7,
             DIV_THRESHOLD=8, DIVIDE=9, HOLDOFF=10, WIDTH=11, CAPTURE_RANGE=12, PULL=13, TUNER_HOLD=14, DRIFT=15,
             IMPRINT=16, IMPRINT_DECAY=17, SPREAD=18, ERASE=19;
@@ -56,7 +56,7 @@ final class FizrState {
     static final String[] REACTIONS={"OFF","FOLLOW","AVOID","EDGE"};
     static final String[] STRUCTURES={"ISLANDS","PAIRS","HUB","CLUSTERS"};
     static final int KIND = 0, LEVEL = 1, DRIVE = 2, TUNE = 3, MATERIAL = 4;
-    static final int PHASE = ROUTES, METER = PHASE + 1, MASTER = METER + NODES, RELAY_LIGHTS = MASTER + 2, BAY_GUARD = RELAY_LIGHTS + NODES, READOUT = BAY_GUARD + NODES;
+    static final int PHASE = ROUTES, METER = PHASE + 1, MASTER = METER + NODES, RELAY_LIGHTS = MASTER + 2, BAY_GUARD = RELAY_LIGHTS + NODES, REACTIVE_METER = BAY_GUARD + NODES, READOUT = REACTIVE_METER + 1 + NODES*3;
     static final String[] ENGINES = {"CIRCUIT", "FISSURE", "SHIFT", "RING", "PICKUP", "VLF", "BLEED", "DAWN", "HISS", "DIVIDER", "TUNER", "REMANENCE"};
     static final String[] SHAPES = {"OFF", "FLOW", "CHASE", "SCATTER"};
     static final String[] RESPONSES = {"LEVEL", "SWING", "GATE"};
@@ -72,6 +72,7 @@ final class FizrState {
             System.arraycopy(RADIO_DEFAULTS,0,value,radio(index,0),RADIO_STRIDE);
             System.arraycopy(NATURE_DEFAULTS,0,value,nature(index,0),NATURE_STRIDE);
             for(int s=0;s<3;s++) {
+                System.arraycopy(REACTIVE_DEFAULT,0,value,reactiveSlot(index,s),4);
                 System.arraycopy(FX_DEFAULT,0,value,bayFx(index,s),16);
                 if(s>0) for(int k=1;k<INSERT_TYPES.length;k++)
                     System.arraycopy(INSERT_DEFAULTS[k],0,value,baySlot(index,s)+INSERT_MACROS+3*(k-1),3);
@@ -94,6 +95,7 @@ final class FizrState {
         value[REACT_DEPTH]=65; value[THRESHOLD]=25; value[ATTACK_MS]=12; value[RELEASE_MS]=180;
         for (int type=1; type<INSERT_TYPES.length; type++)
             System.arraycopy(INSERT_DEFAULTS[type],0,value,BUS_INSERT+INSERT_MACROS+3*(type-1),3);
+        System.arraycopy(REACTIVE_DEFAULT,0,value,REACTIVE_BUS,4);
         value[BUS_INSERT]=4;
         value[PUCK_RATE]=65; value[PUCK_VOID]=70; value[PUCK_EDGE]=65; value[PUCK_SPACE]=65;
         value[PUCK_MASK]=(1 << NODES)-1; value[PUCK_GRAIN]=60; value[PUCK_WINDOW]=50;
@@ -171,9 +173,19 @@ final class FizrState {
     static int insert(int node, int field) { return INSERT + node * INSERT_STRIDE + field; }
     static int insertMacro(int node, int type, int macro) { return insert(node, INSERT_MACROS + 3 * (type - 1) + macro); }
 
-    static final String[] BAY_TYPES={"OFF","WOOL","RELAY","PHASE","THRT","ECHO","COMB","MDLY","FSHFT"};
+    static final String[] BAY_TYPES={"OFF","WOOL","RELAY","PHASE","THRT","ECHO","COMB","MDLY","FSHFT","RPHAS"};
     static final int BAY_WOOL=1, BAY_RELAY=2, BAY_PHASE=3, BAY_THROAT=4, BAY_ECHO=5, BAY_COMB=6,
-            BAY_MOD_DELAY=7, BAY_FREQ_SHIFT=8;
+            BAY_MOD_DELAY=7, BAY_FREQ_SHIFT=8, BAY_REACTIVE=9;
+    static final int BUS_REACTIVE=5;
+    static final String[] REACTIVE_LABELS={"CENTER","DEPTH","RISE","FALL"};
+    static final int[] REACTIVE_DEFAULT={40,75,42,54};
+    static int reactiveSlot(int n,int s) { return REACTIVE_SLOTS+4*(n*3+s); }
+    static String reactiveValue(int field,int dial) {
+        double t=dial*.01;
+        if(field==0) return Math.round(70*Math.pow(2,4.25*t))+" Hz";
+        if(field==1) return dial+"%";
+        return Math.round((field==2?4:35)*Math.pow(2,7*t))+" ms";
+    }
     static final String[][] FX_LABELS={{"TIME","FEEDBACK","DAMP","MIX"},{"TUNE","DECAY","DAMP","MIX"},
             {"BASE","RATE","DEPTH","FEEDBACK","MIX"},{"SHIFT","FINE","MIX"}};
     static final String[][] FX_UNITS={{" ms","%","%","%"},{" Hz"," ms","%","%"},{" ms"," cHz","%","%","%"},{" Hz"," cHz","%"}};
@@ -186,6 +198,7 @@ final class FizrState {
     // One additional input per jack. A source is encoded as 1 + node*4 + tap; zero disconnects.
     static int bayWire(int n,int jack) { return BAY_WIRES+(n*4+jack)*3; }
     static int minimum(int index) {
+        if(index>=REACTIVE_BUS) return 0;
         if(index>=BAY_WIRES) return 0;
         if(index>=BAY_FX) return FX_MIN[(index-BAY_FX)%16];
         if(index>=BAY) return minimum(INSERT+(index-BAY)%INSERT_STRIDE);
@@ -217,10 +230,11 @@ final class FizrState {
     }
 
     static int maximum(int index) {
+        if(index>=REACTIVE_BUS) return 100;
         if(index>=BAY_WIRES) return wireMaximum((index-BAY_WIRES)%3);
         if(index>=BAY_FX) return FX_MAX[(index-BAY_FX)%16];
         if(index>=BAY) return maximum(INSERT+(index-BAY)%INSERT_STRIDE);
-        if(index==BUS_INSERT) return INSERT_TYPES.length-1;
+        if(index==BUS_INSERT) return BUS_REACTIVE;
         if (index>=EXT) switch ((index-EXT)%EXT_STRIDE) {
             case PACKET_LENGTH: return 500;
             case WORD: return WORDS.length-1;
@@ -342,7 +356,7 @@ final class FizrState {
         if (data == null) return state;
         String[] items = data.split(",", -1);
         int size = items.length - 1;
-        if ((size != COUNT && size != BAY && size != EXT && size != NATURE && size != RADIO && size != RELAY_MODE && size != PUCK_WINDOW && size != PUCK_GRAIN && size != PUCK_RATE && size != LEGACY_COUNT && size != INSERT && size != DELAY_TONE && size != DELAY_SEND && size != PAN_END && size != PAN_ROTATION && size != RESPONSE) || !items[0].equals("1")) return state;
+        if ((size != COUNT && size != REACTIVE_BUS && size != BAY && size != EXT && size != NATURE && size != RADIO && size != RELAY_MODE && size != PUCK_WINDOW && size != PUCK_GRAIN && size != PUCK_RATE && size != LEGACY_COUNT && size != INSERT && size != DELAY_TONE && size != DELAY_SEND && size != PAN_END && size != PAN_ROTATION && size != RESPONSE) || !items[0].equals("1")) return state;
         try {
             for (int i = 0; i < size; i++) {
                 int value = Integer.parseInt(items[i + 1]);

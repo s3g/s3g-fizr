@@ -9,7 +9,8 @@ namespace fizr {
 
 // One audio-thread writer and one UI reader. A reader owns a complete window
 // until it returns, and a slow reader never makes the audio callback wait.
-class AnalysisTap {
+template <int Channels>
+class AnalysisWindows {
 public:
     static constexpr int MaxFrames = 4096, Capacity = 4;
 
@@ -19,6 +20,8 @@ public:
         filled_ = 0;
     }
 
+    bool enabled() const noexcept { return request_.load(std::memory_order_acquire) & 1u; }
+
     void enable(bool enabled) noexcept {
         const auto request = request_.load(std::memory_order_relaxed);
         if ((request & 1u) == enabled) return;
@@ -26,7 +29,7 @@ public:
         request_.store(request + 1, std::memory_order_release);
     }
 
-    void write(const float* stereo, int frames) noexcept {
+    void write(const float* samples, int frames) noexcept {
         const auto request = request_.load(std::memory_order_acquire);
         if (!(request & 1u)) return;
         if (generation_ != request) {
@@ -38,10 +41,10 @@ public:
             if (index - read_.load(std::memory_order_acquire) >= Capacity) return;
             auto& block = blocks_[index % Capacity];
             const int count = std::min(frames, window_ - filled_);
-            std::copy_n(stereo, count * 2, block.stereo.data() + filled_ * 2);
+            std::copy_n(samples, count * Channels, block.samples.data() + filled_ * Channels);
             filled_ += count;
             frames -= count;
-            stereo += count * 2;
+            samples += count * Channels;
             if (filled_ == window_) {
                 block.generation = request;
                 filled_ = 0;
@@ -58,7 +61,7 @@ public:
         for (auto index = read_.load(std::memory_order_relaxed); index != written; ++index) {
             const auto& block = blocks_[index % Capacity];
             const bool current = block.generation == request;
-            if (current) consume(block.stereo.data(), window_);
+            if (current) consume(block.samples.data(), window_);
             read_.store(index + 1, std::memory_order_release);
             if (current) return window_;
         }
@@ -67,7 +70,7 @@ public:
 
 private:
     struct Block {
-        std::array<float, MaxFrames * 2> stereo{};
+        std::array<float, MaxFrames * Channels> samples{};
         uint32_t generation = 0;
     };
 
@@ -76,5 +79,7 @@ private:
     uint32_t generation_ = 0;
     int filled_ = 0, window_ = 2048;
 };
+
+using AnalysisTap = AnalysisWindows<2>;
 
 } // namespace fizr

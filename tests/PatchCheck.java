@@ -14,6 +14,11 @@ public final class PatchCheck {
         p.set(node(3,TUNE),88);
         String old=String.join(",",Arrays.copyOf(p.encode().split(","),LEGACY_COUNT+1));
         if(!Arrays.equals(decode(old).value,p.value)) throw new AssertionError("Previous project defaults");
+        p.set(baySlot(7,2),BAY_FREQ_SHIFT);p.set(bayFx(7,2)+13,-500);p.set(bayWire(4,1),18);
+        String previous=String.join(",",Arrays.copyOf(p.encode().split(","),REACTIVE_BUS+1));
+        if(!Arrays.equals(decode(previous).value,p.value)) throw new AssertionError("Existing patchbay project migration");
+        p.set(baySlot(7,2),BAY_REACTIVE);p.set(reactiveSlot(7,2)+3,87);
+        p.set(BUS_INSERT,BUS_REACTIVE);p.set(REACTIVE_BUS+1,36);
         FizrState before=p.copy();
         p.structure(2,3,100);
         if(p.value[route(1,3)]==0 || p.value[route(5,7)]!=0 || !Arrays.equals(
@@ -34,7 +39,10 @@ public final class PatchCheck {
         FizrScore score=new FizrScore(); score.scenes[0]=p; score.clips[0]=clip;
         ByteArrayOutputStream bytes=new ByteArrayOutputStream();
         new FizrProject(p,score,0,0,0,0,false,false,false,false).write(bytes);
-        FizrClip restored=FizrProject.read(new ByteArrayInputStream(bytes.toByteArray())).score.clips[0];
+        FizrProject reopened=FizrProject.read(new ByteArrayInputStream(bytes.toByteArray()));
+        if(!Arrays.equals(reopened.patch.value,p.value) || !Arrays.equals(reopened.score.scenes[0].value,p.value))
+            throw new AssertionError("Reactive phase controls lost on reload");
+        FizrClip restored=reopened.score.clips[0];
         if(!restored.encode().equals(clip.encode()) || restored.hits()!=4 || restored.controlCount()!=1)
             throw new AssertionError("Clip events lost in project");
         float[] packet=new float[FizrClip.PACKED_SIZE];restored.pack(packet);
@@ -121,7 +129,10 @@ public final class PatchCheck {
                     for(int s=0;s<3;s++) if(p.value[baySlot(n,s)]!=0) modules++;
                     for(int j=0;j<4;j++) if(p.value[bayWire(n,j)]!=0 && p.value[bayWire(n,j)+1]>0) cables++;
                 }
-                if(modules<2 || cables<1) throw new AssertionError("Unpatched factory scene "+FizrFactory.NAMES[i]);
+                if(p.value[BUS_INSERT]==BUS_REACTIVE) {
+                    if(p.value[BUS_DEST]!=0 || p.value[BUS_SEND+1]==0 || p.value[route(1,0)]==0 || c.hits()!=1)
+                        throw new AssertionError("Reactive return scene needs a closed path and one seed");
+                } else if(modules<2 || cables<1) throw new AssertionError("Unpatched factory scene "+FizrFactory.NAMES[i]);
                 p.pack(patch); c.pack(clip);
                 for(float f:patch) out.print(f+" ");
                 for(int k=0;k<2+(int)clip[1]*3;k++) out.print(clip[k]+" ");
@@ -256,6 +267,7 @@ public final class PatchCheck {
         projectRoundTrip(patch);
         panState(patch);
         sequenceSpectrum();
+        stereoScope();
         System.out.println("Patch round trip · signed route and motion weight, node mode, malformed input");
     }
 
@@ -277,16 +289,79 @@ public final class PatchCheck {
             }
             double center = FizrSpectrum.LOW_HZ * Math.pow(FizrSpectrum.highHz(rate) / FizrSpectrum.LOW_HZ,
                     (band + .5) / FizrSpectrum.BANDS);
-            if (Math.abs(center - frequency) > frequency * .05 || spectrum.levels[band] < 225
+            if (Math.abs(center - frequency) > frequency * .05 || Math.abs(spectrum.levels[band] - 200) > 3
                     || Math.abs(.16f - spectrum.leftPeak) > .0001f || Math.abs(.08f - spectrum.rightPeak) > .0001f) {
                 throw new AssertionError("Stereo analysis did not preserve tone or separate peaks at " + rate);
             }
+            for (int i=0; i<count; i++) stereo[2*i+1] = stereo[2*i];
+            spectrum.analyze(stereo,count,rate);
+            if (spectrum.leftPeak != spectrum.rightPeak || spectrum.levels[band] < 200) throw new AssertionError("mono");
+            for (int i=0; i<count; i++) stereo[2*i+1] = -stereo[2*i];
+            spectrum.analyze(stereo,count,rate);
+            if (spectrum.levels[band]<200)
+                throw new AssertionError("opposite polarity sonogram");
+
+            float[] nodes=new float[count*8];
+            for (int i=0;i<count;i++) for (int n=0;n<8;n++)
+                nodes[8*i+n] = (float)(.5*Math.sin(2*Math.PI*(12+17*n)*i/count));
+            spectrum.analyzeNodes(nodes,count,rate);
+            for (int n=0;n<8;n++) {
+                if(spectrum.peakCount[n]!=1 || Math.abs(spectrum.peakHz[n][0]-(12+17*n)*(double)rate/count)>1
+                    || Math.abs(spectrum.peakDb[n][0]+6.02)>.05) throw new AssertionError("node peak "+n);
+            }
+            Arrays.fill(nodes,0);
+            for (int i=0;i<count;i++) for(int j=1;j<=10;j++)
+                nodes[i*8+7]+=(float)(.5/j*Math.cos(2*Math.PI*j*24*i/count));
+            spectrum.analyzeNodes(nodes,count,rate);
+            if(spectrum.peakCount[7]!=8 || spectrum.peakCount[6]!=0 ||
+                    Math.abs(spectrum.peakHz[7][7]-8*24.*rate/count)>1) throw new AssertionError("strongest eight");
             Arrays.fill(stereo, 0);
             spectrum.analyze(stereo, count, rate);
             if (spectrum.leftPeak != 0 || spectrum.rightPeak != 0
                     || Arrays.stream(spectrum.levels).anyMatch(value -> value != 0)) throw new AssertionError("Analyzed silence");
         }
         System.out.println("SEQ waterfall · stereo spectrum and independent peaks at 48/96 kHz");
+    }
+
+    private static void stereoScope() {
+        for (int rate : new int[]{48000, 96000}) {
+            int count = rate == 48000 ? 2048 : 4096;
+            float[] stereo = new float[count * 2];
+            for (int mode = 0; mode < 4; mode++) {
+                FizrStereoScope scope = new FizrStereoScope();
+                for (int i = 0; i < count; i++) {
+                    float sample = .1f * (float)Math.sin(2 * Math.PI * 440 * i / rate);
+                    stereo[i*2] = mode == 3 ? 0 : sample;
+                    stereo[i*2+1] = mode == 1 ? -sample : mode == 2 ? 0 : sample;
+                }
+                scope.add(stereo, count, rate, 1000);
+                if (!scope.updatePixels(1000)) throw new AssertionError("Missing stereo plot");
+                int center = FizrStereoScope.SIZE / 2, reach = 0;
+                for (int i = 0; i < scope.pixels.length; i++) {
+                    if (scope.pixels[i] == 0) continue;
+                    int x = i % FizrStereoScope.SIZE - center, y = i / FizrStereoScope.SIZE - center;
+                    int error = mode == 0 ? x : mode == 1 ? y : mode == 2 ? x-y : x+y;
+                    if (Math.abs(error) > 1 || Math.abs(x)+Math.abs(y) > center)
+                        throw new AssertionError("Stereo plot orientation or gain for mode " + mode);
+                    reach = Math.max(reach, Math.abs(x) + Math.abs(y));
+                }
+                if (reach < center-3) throw new AssertionError("Quiet trace unreadable");
+                if (!scope.updatePixels(1300) || Arrays.stream(scope.pixels).anyMatch(v -> v != 0))
+                    throw new AssertionError("Stale trace");
+            }
+            FizrStereoScope scope = new FizrStereoScope();
+            Arrays.fill(stereo,.0002f);
+            scope.add(stereo,count,rate,1000);
+            scope.updatePixels(1000);
+            int centerPixel = scope.pixels.length / 2;
+            if (scope.pixels[centerPixel] == 0 || Arrays.stream(scope.pixels).filter(v -> v != 0).count() != 1)
+                throw new AssertionError("Quiet inputs exceeded the scope gain cap");
+            Arrays.fill(stereo,0);
+            for (int i = 1; i <= 3; i++) scope.add(stereo,count,rate,1000 + i*42);
+            scope.updatePixels(1126);
+            if (Arrays.stream(scope.pixels).anyMatch(v -> v != 0)) throw new AssertionError("Silent scope");
+        }
+        System.out.println("Stereo XY · mono, opposite polarity, L/R pan, display gain and silence at 48/96 kHz");
     }
 
     private static void panState(FizrState patch) {

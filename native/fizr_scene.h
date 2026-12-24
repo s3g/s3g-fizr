@@ -1,6 +1,7 @@
 #pragma once
 
 #include "fizr_clip.h"
+#include "fizr_analysis.h"
 
 namespace fizr {
 
@@ -21,6 +22,7 @@ struct SceneProgram {
 
 class SceneMixer {
 public:
+    void monitorNodes(AnalysisWindows<Nodes>* tap) noexcept { nodeTap_ = tap; }
     void useClips(const ClipBank& bank) noexcept { clips_ = &bank; }
 
     void prepare(int rate) noexcept {
@@ -163,9 +165,14 @@ public:
         while (frames > 0) {
             if (running) startQueued();
             if (soundingDecks() == 1 && decks_[lead_].remaining == 0) {
-                decks_[lead_].render(stereo, frames, running, scope, clipFor(decks_[lead_].slot), rate_);
-                meterOutput(stereo, frames);
-                return;
+                const int count = nodeTap_ ? std::min(frames, ScratchFrames) : frames;
+                decks_[lead_].render(stereo, count, running, scope, clipFor(decks_[lead_].slot), rate_,
+                        nodeTap_ ? nodeMix_.data() : nullptr);
+                if (nodeTap_) nodeTap_->write(nodeMix_.data(), count);
+                meterOutput(stereo, count);
+                stereo += 2 * count;
+                frames -= count;
+                continue;
             }
 
             int count = std::min(frames, ScratchFrames);
@@ -176,8 +183,10 @@ public:
             for (int i = 0; i < DeckCount; ++i) {
                 audible[i] = decks_[i].audible();
                 if (audible[i]) decks_[i].render(scratch_[i].data(), count, running,
-                        i == lead_ ? scope : nullptr, clipFor(decks_[i].slot), rate_);
+                        i == lead_ ? scope : nullptr, clipFor(decks_[i].slot), rate_,
+                        nodeTap_ ? nodeScratch_[i].data() : nullptr);
             }
+            if (nodeTap_) std::fill_n(nodeMix_.begin(), count * Nodes, 0.f);
             for (int i = 0; i < count; ++i) {
                 const double total = totalPower();
                 float left = 0, right = 0;
@@ -186,11 +195,15 @@ public:
                     const float gain = static_cast<float>(std::sqrt(decks_[j].power / total));
                     left += scratch_[j][2 * i] * gain;
                     right += scratch_[j][2 * i + 1] * gain;
+                    if (nodeTap_) {
+                        for (int n=0; n<Nodes; ++n) nodeMix_[i*Nodes+n] += nodeScratch_[j][i*Nodes+n] * gain;
+                    }
                     if (running) decks_[j].advance();
                 }
                 stereo[2 * i] = left;
                 stereo[2 * i + 1] = right;
             }
+            if (nodeTap_) nodeTap_->write(nodeMix_.data(), count);
             meterOutput(stereo, count);
             stereo += 2 * count;
             frames -= count;
@@ -218,14 +231,14 @@ private:
             needsClipUpdate = true;
         }
 
-        void render(float* stereo, int frames, bool running, WireScope* scope, const ControlClip* clip, int rate) noexcept {
+        void render(float* stereo, int frames, bool running, WireScope* scope, const ControlClip* clip, int rate, float* nodeSamples) noexcept {
             const bool useClip = running && clip != nullptr && clip->active();
             if (!useClip) {
                 if (hadClip && running) {
                     engine.setPatch(base);
                     hadClip = false;
                 }
-                engine.render(stereo, frames, running, scope);
+                engine.render(stereo, frames, running, scope, nodeSamples);
                 // Empty four-second clips have no library entry. Their clock must
                 // still advance so the first recorded gesture keeps its position.
                 if (running && slot >= 0) {
@@ -263,7 +276,8 @@ private:
                     clipCountdown = std::min(64, period - clipFrame);
                 }
                 const int count = clip->playEvents(engine,clipFrame,period,std::min(frames,clipCountdown),heldOrigins);
-                engine.render(stereo, count, running, scope);
+                engine.render(stereo, count, running, scope, nodeSamples);
+                if (nodeSamples) nodeSamples += count * Nodes;
                 stereo += count * 2;
                 frames -= count;
                 clipCountdown -= count;
@@ -375,6 +389,9 @@ private:
     }
 
     static constexpr int DeckCount = 3, ScratchFrames = 128;
+    AnalysisWindows<Nodes>* nodeTap_ = nullptr;
+    std::array<float, ScratchFrames * Nodes> nodeMix_{};
+    std::array<std::array<float, ScratchFrames * Nodes>, DeckCount> nodeScratch_{};
     std::array<Deck, DeckCount> decks_;
     std::array<std::array<float, ScratchFrames * 2>, DeckCount> scratch_{};
     Patch queued_{};

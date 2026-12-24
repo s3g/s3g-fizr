@@ -40,12 +40,12 @@ inline constexpr int BusSend=Detail+Nodes*DetailStride, BusDest=BusSend+Nodes, B
         PuckCutZ=PuckWindow+1, PuckSpliceZ=PuckWindow+2, PuckGrainZ=PuckWindow+3, RelayMode=PuckGrainZ+1, RelayHold=RelayMode+Nodes, RelayHops=RelayHold+Nodes,
         RelayDelay=RelayHops+1, RadioOffset=RelayDelay+1, RadioStride=6, NatureOffset=RadioOffset+RadioStride*Nodes,
         NatureStride=11, ExtraOffset=NatureOffset+NatureStride*Nodes, ExtraStride=20, BayOffset=ExtraOffset+ExtraStride*Nodes, BayFx=BayOffset+16*NodeInsert::Stride,
-        BayWires=BayFx+24*16, Parameters=BayWires+32*3;
+        BayWires=BayFx+24*16, ReactiveBus=BayWires+32*3, ReactiveSlots=ReactiveBus+4, Parameters=ReactiveSlots+Nodes*3*4;
 inline constexpr int extraControl(int node,int field) { return ExtraOffset+node*ExtraStride+field; }
 inline constexpr int natureControl(int node, int field) { return NatureOffset+node*NatureStride+field; }
 inline constexpr int radioControl(int node, int field) { return RadioOffset+node*RadioStride+field; }
 inline constexpr int detail(int n,int field) { return Detail+n*DetailStride+field; }
-inline constexpr int MeterOffset = Routes + 1, AudioMeters = MeterOffset + Nodes, RelayLights = AudioMeters + 2, BayGuardMeters = RelayLights + Nodes, Readout = BayGuardMeters + Nodes;
+inline constexpr int MeterOffset = Routes + 1, AudioMeters = MeterOffset + Nodes, RelayLights = AudioMeters + 2, BayGuardMeters = RelayLights + Nodes, ReactiveMeter = BayGuardMeters + Nodes, Readout = ReactiveMeter + 1 + Nodes*3;
 inline constexpr float Tau = 6.28318530718f;
 using Patch = std::array<float, Parameters>;
 
@@ -293,8 +293,11 @@ public:
 
     bool pendingAudio() const noexcept { return runGain_ >= .000025f || sendFx_.ringing() || bay_.ringing(); }
 
-    void render(float* output, int frames, bool running, WireScope* scope = nullptr) noexcept {
+    void render(float* output, int frames, bool running, WireScope* scope = nullptr, float* nodeSamples = nullptr) noexcept {
         if (!running) { cancelBursts(); cancelRelay(); if(bayRunning_) bay_.startPause(); }
+        if (!running && bayRunning_) {
+            for (int n=0; n<Nodes; ++n) heldMonitor_[n] = next_[n] * voices_[n].level * .48f;
+        }
         bayRunning_=running;
         const float targetRun = running ? 1.f : 0.f;
         const bool filterActive = targetLow_ > 0 || targetHigh_ > 0 || lowMix_ > .000001f || highMix_ > .000001f;
@@ -302,10 +305,12 @@ public:
         for (int frame = 0; frame < frames; ++frame) {
             runGain_ += (targetRun - runGain_) * smooth_;
             if (!running && !pendingAudio()) {
+                if (nodeSamples) std::fill_n(nodeSamples + frame * Nodes, (frames - frame) * Nodes, 0.f);
                 masterPeak_ = 0;
                 std::fill_n(output + frame * 2, (frames - frame) * 2, 0.f);
                 return;
             }
+            float* monitor = nodeSamples ? nodeSamples + frame * Nodes : nullptr;
             float left = 0, right = 0, dl = 0, dr = 0, vl = 0, vr = 0;
             const bool processSends = (running && sendsOpen_) || sendFx_.ringing();
             float wetOpening = running ? 0.f : 1.f;
@@ -349,6 +354,7 @@ public:
                     voice.envelope += (std::abs(node) - voice.envelope) * energySlew_;
                     next_[dst] = node;
                     const float heard = node * voice.level * .48f;
+                    if (monitor) monitor[dst] = heard * runGain_;
                     auto& pan = pans_[dst];
                     const auto& target = targetPans_[dst];
                     pan.left += (target.left - pan.left) * smooth_;
@@ -374,6 +380,9 @@ public:
                 lastDryL_ = left;
                 lastDryR_ = right;
             }
+            if (!running && monitor) {
+                for (int n=0; n<Nodes; ++n) monitor[n] = heldMonitor_[n] * runGain_;
+            }
             left = lastDryL_ * runGain_;
             right = lastDryR_ * runGain_;
             if (!running && bay_.ringing()) {
@@ -382,6 +391,7 @@ public:
                     auto& voice=voices_[n];
                     voice.level+=(voice.targetLevel-voice.level)*smooth_;
                     const float tail=bay_.process(n,0,false)*voice.level*.48f*(1.f-runGain_);
+                    if (monitor) monitor[n] += tail;
                     left+=tail*pans_[n].left;
                     right+=tail*pans_[n].right;
                 }
@@ -432,12 +442,15 @@ public:
                 data[RelayLights+n]=paths_[n].ms;
         }
         for(int n=0;n<Nodes;n++) data[BayGuardMeters+n]=float(bay_.guardStatus(n));
+        data[ReactiveMeter]=busActive_?busInsert_.reactivePosition():0.f;
+        for(int n=0;n<Nodes;n++) for(int s=0;s<3;s++) data[ReactiveMeter+1+n*3+s]=bay_.reactivePosition(n,s);
         data[AudioMeters] = masterPeak_;
         data[AudioMeters + 1] = limiter_;
         return data;
     }
 
 private:
+    std::array<float, Nodes> heldMonitor_{};
     struct Voice {
         static constexpr int History = 2048, Mask = History - 1;
         std::array<float, History> delayBuffer{};
@@ -695,9 +708,11 @@ private:
             for (int s=0; s<3; ++s) {
                 const int slot=s==0 ? InsertOffset+dst*NodeInsert::Stride : BayOffset+(2*dst+s-1)*NodeInsert::Stride;
                 const int fx=BayFx+(dst*3+s)*16;
-                if (!configured_ || !std::equal(next.data()+slot,next.data()+slot+NodeInsert::Stride,patch_.data()+slot)
+                const int reactive=ReactiveSlots+4*(dst*3+s);
+                if (!configured_ || !std::equal(next.data()+reactive,next.data()+reactive+4,patch_.data()+reactive)
+                        || !std::equal(next.data()+slot,next.data()+slot+NodeInsert::Stride,patch_.data()+slot)
                         || !std::equal(next.data()+fx,next.data()+fx+16,patch_.data()+fx))
-                    bay_.set(dst,s,next.data()+slot,next.data()+fx,!configured_);
+                    bay_.set(dst,s,next.data()+slot,next.data()+fx,!configured_,next.data()+reactive);
             }
             for(int j=0;j<4;j++) {
                 const int id=BayWires+3*(dst*4+j);
@@ -712,8 +727,9 @@ private:
                                      next[PuckWindow], (touches & 1) ? next[PuckCutZ] : 0.f,
                                      (touches & 2) ? next[PuckSpliceZ] : 0.f, (touches & 4) ? next[PuckGrainZ] : 0.f);
         puckTargets_ = touches ? int(next[PuckMask]) : 0;
-        if (!configured_ || !std::equal(next.begin()+BusInsert,next.begin()+PuckRate,patch_.begin()+BusInsert))
-            busInsert_.set(next.data()+BusInsert,!configured_);
+        if (!configured_ || !std::equal(next.begin()+BusInsert,next.begin()+PuckRate,patch_.begin()+BusInsert)
+                || !std::equal(next.data()+ReactiveBus,next.data()+ReactiveSlots,patch_.data()+ReactiveBus))
+            busInsert_.set(next.data()+BusInsert,!configured_,next.data()+ReactiveBus);
         if(!configured_ || patch_[React]!=next[React]) {
             blockPeaks_.fill(0); above_.fill(false); detector_.fill(0); edge_.fill(0);
         }
@@ -750,6 +766,7 @@ private:
         if (busActive_ && patch_[BusReturn]==0 &&
             std::all_of(busGains_.begin(),busGains_.end(),[](float gain){return std::abs(gain)<.00001f;})) {
             busActive_=false; busSignal_=0; busGains_.fill(0); busTaps_.fill(0);
+            if(int(patch_[BusInsert])==NodeInsert::ReactivePhase) busInsert_.reset(rate_);
         }
         if (patch_[BusReturn]!=0) busActive_=true;
         const int shape = static_cast<int>(patch_[Shape]);

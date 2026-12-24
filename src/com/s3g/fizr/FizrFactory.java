@@ -5,9 +5,9 @@ import static com.s3g.fizr.FizrState.*;
 
 /** Every add constructs a fresh patch and a matching, editable control clip. */
 final class FizrFactory {
-    static final String[] NAMES={"Packet Division","Reflex Loop","Twin Faults","Word Exchange","Two Stations","Oxide Print"};
+    static final String[] NAMES={"Packet Division","Reflex Loop","Twin Faults","Word Exchange","Two Stations","Oxide Print","Hollow Exchange"};
     static final String[] ROUTING={"PICKUP → DIVIDER ÷3 → FISSURE","CIRCUIT ⇄ SHIFT","PICKUP → two FISSURE bodies",
-            "Two PICKUP words in stereo","Two BLEED carriers → TUNER","DAWN → REMANENCE"};
+            "Two PICKUP words in stereo","Two BLEED carriers → TUNER","DAWN → REMANENCE","CIRCUIT 1 → CIRCUIT 2 → REACTIVE PHASE → 1"};
     private static final int A=0, B=1, C=2;
     private static final int ENGINE_OUT=0, AFTER_A=1;
     final FizrState patch=new FizrState();
@@ -91,6 +91,19 @@ final class FizrFactory {
                 strikes(0,0,380,750,1060,1590); strikes(2,1400,2050,2740);
                 clip.hit(FizrClip.FRACTURE_EVENT,3250,1<<2,null);
                 clip.length=5600; break;
+            case 6:
+                voice(0,0,76,-58); voice(1,0,76,-19);
+                patch.set(node(0,DRIVE),67); patch.set(node(1,DRIVE),63);
+                patch.set(node(0,MATERIAL),61); patch.set(node(1,MATERIAL),22);
+                // A short propagation time lets several loop resonances compete.
+                insertSlot(1,A,BAY_ECHO,8,19,80,70);
+                wire(0,1,90); wire(1,1,18); patch.set(REGEN,98);
+                patch.set(BUS_SEND+1,93); patch.set(BUS_DEST,0); patch.set(BUS_RETURN,-98);
+                patch.set(BUS_INSERT,BUS_REACTIVE);
+                patch.set(REACTIVE_BUS,2); patch.set(REACTIVE_BUS+1,100);
+                patch.set(REACTIVE_BUS+2,94); patch.set(REACTIVE_BUS+3,72);
+                strikes(0,0); clip.length=8000;
+                break;
             default: throw new IllegalArgumentException("Unknown factory scene");
         }
     }

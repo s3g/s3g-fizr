@@ -90,18 +90,24 @@
         <h2 id="analysis">Meters and spectrogram</h2>
         <figure class="screen">
           <a class="figure-link" href="images/analysis.webp">
-            <img src="images/analysis.webp" width="1920" height="1080" alt="Full-screen mix meters with a spectrogram, stereo output peaks and limiter reduction." loading="lazy" decoding="async">
+            <img src="images/analysis.webp" width="1920" height="1080" alt="Full-screen mix meters with a sonogram, a Mid/Side XY plot, L/R peak levels and limiter reduction." loading="lazy" decoding="async">
           </a>
-          <figcaption>The waterfall shows frequency across the screen and time down it.</figcaption>
+          <figcaption>The sonogram shows frequency over time. The XY plot shows the stereo image at the output.</figcaption>
         </figure>
-        <p>Tap <strong>METERS</strong> in the lower surface row. On the upper screen, choose <strong>NODES</strong> for eight node levels and the output, or <strong>MIX</strong> for the spectrogram, stereo peaks and limiter gain reduction. Press <kbd>L2</kbd> to switch between Meters and the last Grid or Wires surface.</p>
+        <p>Tap <strong>METERS</strong> in the lower surface row. On the upper screen, choose <strong>LEVEL</strong>, <strong>SPECTRUM</strong> or <strong>MIX</strong>. With upper-screen focus, D-pad Left and Right move between them. Press <kbd>L2</kbd> to switch between Meters and the last Grid or Wires surface.</p>
         <figure class="screen">
           <a class="figure-link" href="images/node-meters.webp">
-            <img src="images/node-meters.webp" width="1920" height="1080" alt="The Nodes tab shows each engine’s monitored level and the stereo output." loading="lazy" decoding="async">
+            <img src="images/node-meters.webp" width="1920" height="1080" alt="Level shows eight post-fader, pre-pan node peaks and the final stereo output in dBFS." loading="lazy" decoding="async">
           </a>
-          <figcaption>The Nodes tab shows each engine’s monitored level and the stereo output.</figcaption>
+          <figcaption>Level shows eight post-fader, pre-pan node peaks and the final stereo output in dBFS.</figcaption>
         </figure>
-        <p>Low frequencies appear on the left, high frequencies on the right, and new audio scrolls down from the top. Brighter, warmer colors show stronger frequency energy. At 48 kHz the display holds about eight seconds of history. The L/R bars show the peaks of the final mix, with yellow starting at −12 dBFS and red at −3 dBFS.</p>
+        <figure class="screen">
+          <a class="figure-link" href="images/node-spectrum.webp"><img src="images/node-spectrum.webp" width="1920" height="1080" alt="Eight horizontal node spectra with peak markers and strongest frequencies." loading="lazy" decoding="async"></a>
+          <figcaption>Spectrum gives each node a lane on the same logarithmic frequency scale. Dots mark up to eight spectral peaks. The strongest peak’s frequency and level appear at the right.</figcaption>
+        </figure>
+        <p>Level and Spectrum follow the node faders, mute and solo, including node inserts and active scene crossfades. Shared delay and reverb returns appear in Mix. Its sonogram uses a −84 to 0 dBFS color scale calibrated to a steady sine at the center of a frequency bin.</p>
+        <p>Low frequencies appear on the left, high frequencies on the right, and new audio scrolls down from the top. Brighter, warmer colors show stronger frequency energy. At 48 kHz the display holds about eight seconds of history. L and R show final output sample peaks in dBFS. Yellow starts at −12 dBFS and red at −3 dBFS.</p>
+        <p>In the <strong>Mid/Side XY plot</strong>, mono draws a vertical line. A signal panned left or right tilts toward the corresponding letter. A wider cloud shows more stereo difference. A flat horizontal line means the two channels have opposite polarity and cancel when summed to mono. The trace automatically magnifies quiet signals by up to 24 dB. Read the L/R meters below it for the actual output level.</p>
         <p>Leave Meters open while editing Motion, recording a Control Clip, or playing the scene sequence. Tap Grid or Wires to resume patching the selected route.</p>
         <nav class="chapter-nav" aria-label="Adjacent chapters">
           <a href="nodes.html" rel="prev">← Nodes</a>

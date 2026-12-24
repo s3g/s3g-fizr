@@ -51,6 +51,7 @@ public:
         player_.prepare(rate_);
         resumePatch_ = false;
         analysis_.prepare(rate_);
+        nodeAnalysis_.prepare(rate_);
         wasSequencing_ = false;
         wireScope_.prepare(rate_);
         capturingWires_ = false;
@@ -171,10 +172,16 @@ public:
     int captureDrops() const noexcept { return capture_.drops(); }
     bool readCapture(fizr::CaptureQueue::Block& block) noexcept { return capture_.read(block); }
 
-    void captureAnalysis(bool enabled) noexcept { analysis_.enable(enabled); }
+    void captureAnalysis(int channels) noexcept {
+        // LEVEL measures both sets of sample peaks. The other tabs need one tap each.
+        analysis_.enable((channels & 2) != 0);
+        nodeAnalysis_.enable((channels & fizr::Nodes) != 0);
+    }
 
     template <class Consumer>
-    int readAnalysis(Consumer consume) noexcept { return analysis_.read(consume); }
+    int readAnalysis(int channels, Consumer consume) noexcept {
+        return channels == fizr::Nodes ? nodeAnalysis_.read(consume) : analysis_.read(consume);
+    }
 
     void captureWires(bool enable) noexcept { showWires_.store(enable, std::memory_order_relaxed); }
     bool readWires(fizr::ScopeFrame& values) const noexcept { return wireScope_.read(values); }
@@ -229,6 +236,7 @@ private:
     }
 
     void render(float* data, int frames) noexcept {
+        engine_.monitorNodes(nodeAnalysis_.enabled() ? &nodeAnalysis_ : nullptr);
         const bool captureAudio = capture_.enabled();
         timespec stamp{};
         if (captureAudio) clock_gettime(CLOCK_MONOTONIC, &stamp);
@@ -339,6 +347,7 @@ private:
 
     fizr::CaptureQueue capture_;
     fizr::AnalysisTap analysis_;
+    fizr::AnalysisWindows<fizr::Nodes> nodeAnalysis_;
     fizr::SceneMixer engine_;
     fizr::ScenePlayer player_;
     bool resumePatch_ = false;
@@ -461,14 +470,14 @@ extern "C" JNIEXPORT void JNICALL JNI_NAME(readWires)(JNIEnv* env, jclass, jlong
     }
 }
 
-extern "C" JNIEXPORT void JNICALL JNI_NAME(captureAnalysis)(JNIEnv*, jclass, jlong handle, jboolean enabled) {
-    from(handle)->captureAnalysis(enabled);
+extern "C" JNIEXPORT void JNICALL JNI_NAME(captureAnalysis)(JNIEnv*, jclass, jlong handle, jint channels) {
+    from(handle)->captureAnalysis(channels);
 }
 
-extern "C" JNIEXPORT jint JNICALL JNI_NAME(readAnalysis)(JNIEnv* env, jclass, jlong handle, jfloatArray output) {
-    if (output == nullptr || env->GetArrayLength(output) < fizr::AnalysisTap::MaxFrames * 2) return 0;
-    return from(handle)->readAnalysis([&](const float* stereo, int frames) {
-        env->SetFloatArrayRegion(output, 0, frames * 2, stereo);
+extern "C" JNIEXPORT jint JNICALL JNI_NAME(readAnalysis)(JNIEnv* env, jclass, jlong handle, jint channels, jfloatArray output) {
+    if ((channels != 2 && channels != fizr::Nodes) || output == nullptr || env->GetArrayLength(output) < fizr::AnalysisTap::MaxFrames * channels) return 0;
+    return from(handle)->readAnalysis(channels, [&](const float* samples, int frames) {
+        env->SetFloatArrayRegion(output, 0, frames * channels, samples);
     });
 }
 

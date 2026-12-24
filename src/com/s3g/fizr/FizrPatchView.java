@@ -67,13 +67,13 @@ final class FizrPatchView extends View {
 
     void viewChanged() {
         finishGesture();
-        setContentDescription(app.mixerOpen ? (app.mixSends ? "Eight paired node sends and stereo effect returns" : "Eight node mixer and stereo output") : app.relaySurface ? "Fracture Relay: eight playable node traces, node responses, hops and travel time" : app.meterSurface ? "Meters: nodes and stereo mix" : app.wires ? "Feedback wires. Drag from source to destination."
+        setContentDescription(app.mixerOpen ? (app.mixSends ? "Eight paired node sends and stereo effect returns" : "Eight node mixer and stereo output") : app.relaySurface ? "Fracture Relay: eight playable node traces, node responses, hops and travel time" : app.meterSurface ? (app.meterPage == FizrActivity.LEVEL_METERS ? "Meters: node levels in dBFS" : app.meterPage == FizrActivity.SPECTRUM_METERS ? "Meters: eight node spectra and their peaks" : "Meters: mix sonogram and stereo Mid/Side XY plot and L/R peaks") : app.wires ? "Feedback wires. Drag from source to destination."
                 : "Feedback matrix. Sources are columns, destinations are rows.");
         invalidate();
     }
 
     void updateAnalysis(FizrAudio audio, boolean streaming, long now) {
-        analysis.update(audio, streaming, now);
+        analysis.update(audio, app.meterPage, streaming, now);
     }
 
     void clearAnalysis() { analysis.clear(); }
@@ -355,8 +355,16 @@ final class FizrPatchView extends View {
         text(canvas, "GAIN", PAD_CENTER_X, PAD_Y + PAD_SIZE + 20, DIM, 12, false, Paint.Align.CENTER);
 
         line(canvas, DETAIL_X, 460, DETAIL_RIGHT, 460, LINE, 1);
-        if (app.helpers) text(canvas, "A  PAINT  B  INVERT  X  ERASE", DETAIL_X, 484, TEXT, 13, true);
-        text(canvas, "Y  " + (app.editMotion ? "MOD" : "GAIN"), DETAIL_RIGHT, 484, HIT, 14, true, Paint.Align.RIGHT);
+        if(app.reactiveReturnVisible()) {
+            text(canvas,"REACTIVE PHASE",DETAIL_X,486,DIM,13,true);
+            float x0=DETAIL_X+118, x1=DETAIL_RIGHT;
+            line(canvas,x0,481,x1,481,LINE,1);
+            float rest=x0+(x1-x0)*app.displayedValue(REACTIVE_BUS)*(.0425f/7.f);
+            line(canvas,rest,476,rest,486,DIM,1);
+            float live=x0+(x1-x0)*app.phaseMarker(REACTIVE_BUS,REACTIVE_METER);
+            canvas.drawCircle(live,481,4,filled(HIT));
+        } else if (app.helpers) text(canvas, "A  PAINT  B  INVERT  X  ERASE", DETAIL_X, 484, TEXT, 13, true);
+        if(!app.reactiveReturnVisible()) text(canvas, "Y  " + (app.editMotion ? "MOD" : "GAIN"), DETAIL_RIGHT, 484, HIT, 14, true, Paint.Align.RIGHT);
         String other = app.padEditsRoute ? "BRUSH" : "ROUTE";
         text(canvas, other + "  " + FizrState.signed(app.padEditsRoute ? app.brushGain : routeGain) + " GAIN   "
                 + FizrState.signed(app.padEditsRoute ? app.brushWeight : routeWeight) + " MOD", DETAIL_X, 507, DIM, 12, false);

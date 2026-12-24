@@ -17,7 +17,7 @@ final class FizrNodeMeters {
         for (int i = 0; i < NODES; i++) nodeNames[i] = "N" + (i + 1);
     }
 
-    void drawBars(Canvas c, float availableWidth, float availableHeight) {
+    void drawBars(Canvas c, float availableWidth, float availableHeight, FizrAnalysisDisplay display) {
         float scale = Math.min(availableWidth / 640f, availableHeight / 184f);
         int save = c.save();
         c.scale(scale, scale);
@@ -40,8 +40,7 @@ final class FizrNodeMeters {
             }
             text(c, out ? "OUT" : nodeNames[i], 2, y + 4, selected ? HIT : TEXT, true, Paint.Align.LEFT);
             text(c, out ? "STEREO" : ENGINES[app.displayedValue(node(i, KIND))], 34, y + 4, DIM, false, Paint.Align.LEFT);
-            float level = out ? app.telemetry[MASTER] : app.running ? app.telemetry[METER + i] : 0;
-            int db = level <= .001f ? -60 : Math.round((float) (20 * Math.log10(level)));
+            float db = app.outputActive() ? display.levelDb(i) : -90;
             float bar = Math.max(0, Math.min(1, (db + 60) / 60f));
             float half = Math.min(2, spacing * .12f);
             paint.setColor(PANEL);
@@ -53,7 +52,7 @@ final class FizrNodeMeters {
                 float x = to + extent * mark / 60f;
                 c.drawLine(x, y - half, x, y + half, paint);
             }
-            text(c, db > -60 ? Integer.toString(db) : "−∞", width - 2, y + 4,
+            text(c, FizrAnalysisDisplay.dbLabel(db), width - 2, y + 4,
                     selected ? HIT : DIM, false, Paint.Align.RIGHT);
         }
         c.restoreToCount(save);

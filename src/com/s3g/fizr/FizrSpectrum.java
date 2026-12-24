@@ -4,7 +4,13 @@ final class FizrSpectrum {
     static final int MAX_FRAMES = 4096, BANDS = 144;
     static final float LOW_HZ = 32;
     final int[] levels = new int[BANDS];
+    static final int PEAKS = 8;
+    static final float FLOOR = -84f;
     float leftPeak, rightPeak;
+    final float[][] nodeBands = new float[FizrState.NODES][BANDS];
+    final float[][] peakHz = new float[FizrState.NODES][PEAKS], peakDb = new float[FizrState.NODES][PEAKS];
+    final int[] peakCount = new int[FizrState.NODES];
+    final float[] nodePeak = new float[FizrState.NODES];
 
     private final float[] real = new float[MAX_FRAMES], imaginary = new float[MAX_FRAMES];
     private final float[] window = new float[MAX_FRAMES], cosine = new float[MAX_FRAMES / 2], sine = new float[MAX_FRAMES / 2];
@@ -48,6 +54,84 @@ final class FizrSpectrum {
             imaginary[index] = right * window[i];
         }
 
+        transform(count);
+        // Mean channel power retains opposite-polarity material in the sonogram.
+        for (int i = 0; i <= count / 2; i++) {
+            int mirror = (count - i) % count;
+            float scale = i == 0 || i == count/2 ? .25f : 1f;
+            power[i] = (squaredMagnitude(i) + squaredMagnitude(mirror)) * normalization * scale;
+        }
+        for (int band = 0; band < BANDS; band++) {
+            float db = bandDb(band);
+            levels[band] = Math.max(0, Math.min(255, Math.round((db - FLOOR) * (255f / -FLOOR))));
+        }
+    }
+
+    // Resolve two real node signals from each complex FFT. All scratch is reused.
+    void analyzeNodes(float[] samples, int count, int sampleRate) {
+        if (frames != count || rate != sampleRate) configure(count, sampleRate);
+        for (int node = 0; node < FizrState.NODES; node += 2) {
+            for (int i = 0; i < count; i++) {
+                int src = i * FizrState.NODES + node, dst = reverse[i];
+                real[dst] = samples[src] * window[i];
+                imaginary[dst] = samples[src + 1] * window[i];
+            }
+            transform(count);
+            for (int channel = 0; channel < 2; channel++) {
+                for (int k = 0; k <= count / 2; k++) {
+                    int mirror = (count - k) % count;
+                    float x = channel == 0 ? real[k] + real[mirror] : imaginary[k] + imaginary[mirror];
+                    float y = channel == 0 ? imaginary[k] - imaginary[mirror] : real[mirror] - real[k];
+                    float scale = k == 0 || k == count/2 ? .25f : 1f;
+                    power[k] = (x*x + y*y) * normalization * scale;
+                }
+                for (int b = 0; b < BANDS; b++) nodeBands[node+channel][b] = bandDb(b);
+                findPeaks(node+channel);
+            }
+        }
+    }
+
+    void measureNodes(float[] samples, int count) {
+        for (int i = 0; i < count; i++) {
+            for (int n = 0; n < nodePeak.length; n++)
+                nodePeak[n] = Math.max(nodePeak[n], Math.abs(samples[i * nodePeak.length + n]));
+        }
+    }
+
+    private float bandDb(int band) {
+        float lo = bins[band], hi = bins[band + 1], center = (lo + hi) * .5f;
+        int lower = Math.min((int)center, frames / 2 - 1);
+        float mix = center - lower;
+        float highest = power[lower] * (1 - mix) + power[lower + 1] * mix;
+        for (int k = (int)Math.ceil(lo); k <= Math.min((int)hi, frames / 2); k++)
+            highest = Math.max(highest, power[k]);
+        return (float)(10 * Math.log10(Math.max(1e-12f, highest)));
+    }
+
+    private void findPeaks(int node) {
+        int used = 0;
+        for (int k = Math.max(1, (int)bins[0]); k < frames/2 && k <= Math.ceil(bins[BANDS]); k++) {
+            float p = power[k];
+            if (p < 4e-9f || p <= power[k-1] || p < power[k+1]) continue;
+            double a = Math.log(Math.max(1e-20f, power[k-1])), b = Math.log(p), c = Math.log(Math.max(1e-20f, power[k+1]));
+            double offset = .5 * (a-c)/(a-2*b+c);
+            float hz = (float)((k+offset)*rate/frames);
+            if (hz < LOW_HZ || hz > highHz(rate)) continue;
+            float db = (float)((10./Math.log(10))*(b-.25*(a-c)*offset));
+            if (db < FLOOR) continue;
+            int at = 0;
+            while (at < used && peakDb[node][at] >= db) at++;
+            if (at == PEAKS) continue;
+            used = Math.min(used+1, PEAKS);
+            for (int i = used-1; i > at; i--) {
+                peakDb[node][i] = peakDb[node][i-1]; peakHz[node][i] = peakHz[node][i-1];
+            }
+            peakDb[node][at] = db; peakHz[node][at] = hz;
+        }
+        peakCount[node] = used;
+    }
+
+    private void transform(int count) {
         for (int step = 2; step <= count; step *= 2) {
             int half = step / 2, stride = count / step;
             for (int start = 0; start < count; start += step) {
@@ -63,23 +147,6 @@ final class FizrSpectrum {
             }
         }
 
-        // Pack L and R into one FFT. A bin and its mirror give the two
-        // channels' combined power, even for opposite-polarity audio.
-        for (int i = 0; i <= count / 2; i++) {
-            int mirror = (count - i) % count;
-            power[i] = (squaredMagnitude(i) + squaredMagnitude(mirror)) * normalization;
-        }
-        for (int band = 0; band < BANDS; band++) {
-            float lo = bins[band], hi = bins[band + 1], center = (lo + hi) * .5f;
-            int lower = (int) center;
-            float mix = center - lower;
-            float highest = power[lower] * (1 - mix) + power[lower + 1] * mix;
-            for (int bin = (int) Math.ceil(lo); bin <= Math.min((int) hi, count / 2); bin++) {
-                highest = Math.max(highest, power[bin]);
-            }
-            float db = 10 * (float) Math.log10(Math.max(1e-12f, highest));
-            levels[band] = Math.max(0, Math.min(255, Math.round((db + 84) * 255 / 68)));
-        }
     }
 
     private float squaredMagnitude(int index) {

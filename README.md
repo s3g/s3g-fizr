@@ -26,7 +26,7 @@ selected node and **R1** fractures it. **L2** switches between Meters and your l
 
 Tap **RELAY** to play a gap, a forward repeat or a reversed fragment on any node. With **TRAVEL** enabled, tap for one to three hops or hold the trace to keep the trigger traveling through the patch.
 
-For a playable example, open **SCENES → LIBRARY → FACTORY**, add a scene, then recall it and press **RUN**. The six [factory scenes](docs/scenes.html#factory) each include an editable Control Clip.
+For a playable example, open **SCENES → LIBRARY → FACTORY**, add a scene, then recall it and press **RUN**. In **Hollow Exchange**, listen for the pitches that take over when a sustained tone is attenuated in the two-Circuit feedback loop. Open **PATCH → RETURN → RPHAS** and vary **DEPTH** to hear how the return responds to level. The seven [factory scenes](docs/scenes.html#factory) each include an editable Control Clip.
 
 Open **MIX** for the eight strips and **MIX → PAN** to rotate the stereo ring.
 **MIX → SENDS** opens eight pairs of multitouch send faders and both returns on the upper screen.

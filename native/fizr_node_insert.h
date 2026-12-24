@@ -1,5 +1,6 @@
 #pragma once
 
+#include "fizr_resonance_escape.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -10,26 +11,37 @@ namespace fizr {
 // one node on one scene deck. The dry signal is already DC-blocked by the voice.
 class NodeInsert {
 public:
-    enum Type { Off, Wool, Relay, Phase, Throat };
+    enum Type { Off, Wool, Relay, Phase, Throat, ReactivePhase };
     enum Field { Kind, Bypass, Trim, Macros };
     static constexpr int Stride = Macros + 3 * Throat;
 
     void reset(int rate) noexcept {
         rate_ = static_cast<float>(rate);
+        escape_.prepare(rate_);
         fadeStep_ = 1.f / (.010f * rate_);
         controlSmooth_ = -std::expm1(-Interval / (.010f * rate_));
         dcPole_ = std::exp(-Tau * 18.f / rate_);
         woolRecovery_ = pole(5200.f);
+        phaseSlew_=-std::expm1(-1.f/(.001f*rate_));
+        maxOctaves_=std::log2(rate_*.22f/70.f);
         slowAttack_ = pole(25.f);
         slowRelease_ = pole(.7f);
         activate();
         wet_ = active_ == Off ? 0.f : 1.f;
     }
 
-    void set(const float* values, bool immediate) noexcept {
-        const int kind = std::clamp(static_cast<int>(values[Kind]), int(Off), int(Throat));
+    float reactivePosition() const noexcept { return active_==ReactivePhase ? phasePosition_ : 0.f; }
+
+    void set(const float* values, bool immediate, const float* reactive=nullptr) noexcept {
+        const int kind = std::clamp(static_cast<int>(values[Kind]), int(Off), int(ReactivePhase));
         wanted_ = values[Bypass] >= .5f ? Off : kind;
-        if (wanted_ != Off) {
+        if (wanted_ == ReactivePhase) {
+            constexpr std::array<float,4> defaults{.40f,.75f,.42f,.54f};
+            const float* p = reactive ? reactive : defaults.data();
+            next_ = {p[0], p[1], p[2], std::pow(10.f, values[Trim]/20.f)};
+            attack_=-std::expm1(-1.f/(rate_*.004f*std::exp2(7.f*p[2])));
+            release_=-std::expm1(-1.f/(rate_*.035f*std::exp2(7.f*p[3])));
+        } else if (wanted_ != Off) {
             const float* macros = values + Macros + (kind - 1) * 3;
             next_ = {macros[0], macros[1], macros[2], std::pow(10.f, values[Trim] / 20.f)};
         }
@@ -85,13 +97,22 @@ public:
             }
             case Phase: {
                 coefficient_ += .16f * (a_ - coefficient_);
-                float phased = dry;
-                for (float& state : poles_) {
-                    const float y = state - coefficient_ * phased;
-                    state = clean(phased + coefficient_ * y);
-                    phased = y;
-                }
+                const float phased = phaseCascade(dry);
                 result += .5f * current_[0] * (phased - dry);
+                break;
+            }
+            case ReactivePhase: {
+                const float magnitude=std::abs(dry);
+                envelope_+=(magnitude>envelope_ ? attack_ : release_)*(magnitude-envelope_);
+                coefficient_+=phaseSlew_*(a_-coefficient_);
+                result=phaseCascade(dry);
+                if(current_[1]>.0001f) {
+                    escape_.listen(dry);
+                    result=escape_.process(result,current_[1],escapePole_);
+                    listening_=true;
+                } else if(listening_) {
+                    escape_.clear();listening_=false;
+                }
                 break;
             }
             case Throat: {
@@ -126,6 +147,15 @@ private:
     static float clean(float v) noexcept { return std::abs(v) < 1.e-18f ? 0.f : v; }
     float pole(float hz) const noexcept { return -std::expm1(-Tau * std::min(hz, rate_ * .45f) / rate_); }
 
+    float phaseCascade(float x) noexcept {
+        for(float& z:poles_) {
+            const float y=z-coefficient_*x;
+            z=clean(x+coefficient_*y);
+            x=y;
+        }
+        return x;
+    }
+
     float formant(float x, float coef, float& low, float& band) noexcept {
         low = clean(std::clamp(low + coef * band, -8.f, 8.f));
         band = clean(std::clamp(band + coef * (x - low - c_ * band), -8.f, 8.f));
@@ -138,10 +168,11 @@ private:
         trim_ = current_[3];
         trimStep_ = 0;
         low_ = memory_ = envelope_ = lastDelta_ = dc_ = phase_ = 0;
+        escape_.clear();listening_=false;
         poles_.fill(0);
         gate_ = false;
         countdown_ = 0;
-        coefficient_ = 0;
+        coefficient_ = 0;phasePosition_=0;
     }
 
     void update() noexcept {
@@ -168,6 +199,18 @@ private:
                 a_ = (1.f - tangent) / (1.f + tangent);
                 break;
             }
+            case ReactivePhase: {
+                // The follower moves a pure all-pass path inside the feedback loop.
+                // Map the quiet end generously so small strikes can dislodge a mode.
+                const float response=envelope_/(.045f+envelope_);
+                const float octaves=std::min(maxOctaves_,4.25f*first+2.75f*second*response);
+                const float hz=70.f*std::exp2(octaves);
+                phasePosition_=octaves/7.f;
+                escapePole_=pole(std::clamp(5.f*hz,1600.f,9500.f));
+                const float t=std::tan(.5f*Tau*hz/rate_);
+                a_=(1.f-t)/(1.f+t);
+                break;
+            }
             case Throat: {
                 const float shift = std::exp2(.72f * third);
                 a_ = 2.f * std::sin(.5f * Tau * std::min((230.f + second * 690.f) * shift, rate_ * .18f) / rate_);
@@ -189,7 +232,9 @@ private:
     float a_ = 0, b_ = 0, c_ = 0, drive_ = 0, secondDrive_ = 0, increment_ = 0;
     float low_ = 0, memory_ = 0, envelope_ = 0, phase_ = 0, coefficient_ = 0;
     float trim_ = 1, trimStep_ = 0, lastDelta_ = 0, dc_ = 0;
-    bool gate_ = false;
+    float escapePole_=1,maxOctaves_=7,attack_=0,release_=0,phaseSlew_=0,phasePosition_=0;
+    ResonanceEscape escape_;
+    bool listening_=false,gate_ = false;
 };
 
 } // namespace fizr

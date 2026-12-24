@@ -44,6 +44,7 @@ final class FizrInsertBay extends LinearLayout {
                 app.edit(baySlot(app.node,app.baySlot),type,true);
                 refresh();
             });
+            if(k==BAY_REACTIVE) types[k].setContentDescription("Reactive phase");
             if(k==BAY_THROAT) types[k].setContentDescription("Throat");
             if(k==BAY_MOD_DELAY) types[k].setContentDescription("Modulated delay");
             if(k==BAY_FREQ_SHIFT) types[k].setContentDescription("Frequency shifter");
@@ -107,13 +108,15 @@ final class FizrInsertBay extends LinearLayout {
         refresh();
     }
     private int[] snapshot(int n,int s) {
-        int[] v=new int[INSERT_STRIDE+16];
-        for(int i=0;i<v.length;i++) v[i]=app.displayedValue(i<INSERT_STRIDE ? baySlot(n,s)+i : bayFx(n,s)+i-INSERT_STRIDE);
+        int[] v=new int[INSERT_STRIDE+16+4];
+        for(int i=0;i<4;i++) v[INSERT_STRIDE+16+i]=app.displayedValue(reactiveSlot(n,s)+i);
+        for(int i=0;i<INSERT_STRIDE+16;i++) v[i]=app.displayedValue(i<INSERT_STRIDE ? baySlot(n,s)+i : bayFx(n,s)+i-INSERT_STRIDE);
         return v;
     }
     private void paste(int n,int s,int[] v) {
         System.arraycopy(v,0,app.patch.value,baySlot(n,s),INSERT_STRIDE);
         System.arraycopy(v,INSERT_STRIDE,app.patch.value,bayFx(n,s),16);
+        System.arraycopy(v,INSERT_STRIDE+16,app.patch.value,reactiveSlot(n,s),4);
     }
     private void module(int n,int s) {
         source=-1;
@@ -172,6 +175,13 @@ final class FizrInsertBay extends LinearLayout {
                     c.drawRect(mid-half,cy-h*.30f,mid+half,cy+h*.30f,ink);
                     ink.setStyle(Paint.Style.STROKE); ink.setColor(selected?HIT:LINE);
                     c.drawRect(mid-half,cy-h*.30f,mid+half,cy+h*.30f,ink);
+                    if(type==BAY_REACTIVE && app.displayedValue(addr+1)==0) {
+                        float pos=app.phaseMarker(reactiveSlot(n,j),REACTIVE_METER+1+n*3+j);
+                        float span=half*.84f,y=cy+h*.23f;
+                        line(c,mid-span,y,mid+span,y,LINE);
+                        float x=mid-span+2*span*pos;
+                        line(c,x,y-h*.045f,x,y+h*.045f,HIT);
+                    }
                     title(c,type==0?"+":BAY_TYPES[type],mid,cy,fs,app.displayedValue(addr+1)==1?DIM:TEXT,false);
                 }
             }

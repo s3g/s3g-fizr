@@ -656,6 +656,42 @@ void checkAnalysisTap(int rate) {
     assert(tap.read(window) == 0);
 }
 
+void checkNodeAnalysis(int rate) {
+    AnalysisWindows<Nodes> tap;
+    tap.prepare(rate);
+    tap.enable(true);
+    // Compare monitor-on and monitor-off rendering across arbitrary chunk boundaries and a scene fade.
+    auto baseline = std::make_unique<SceneMixer>(), metered = std::make_unique<SceneMixer>();
+    baseline->prepare(rate);
+    metered->prepare(rate);
+    metered->monitorNodes(&tap);
+    auto patch = starter();
+    for (int n=0; n<Nodes; ++n) patch[Mute+n] = n==2 ? 0.f : 1.f;
+    for (auto* mixer : {baseline.get(),metered.get()}) { mixer->setPatch(patch); mixer->strike(1u<<2,false); }
+    std::array<float, 394> dry{}, monitored{};
+    int windows=0;
+    auto checkBlock = [&](const float* values,int frames) {
+        float loud=0;
+        for(int i=0;i<frames;i++) for(int n=0;n<Nodes;n++) {
+            if(n==2) loud=std::max(loud,std::abs(values[i*Nodes+n]));
+            else if(windows>4) assert(std::abs(values[i*Nodes+n])<.00001f);
+        }
+        assert(loud>.00001f);
+        windows++;
+    };
+    for (int b=0;b<170;b++) {
+        if(b==96) {
+            patch[NodeOffset+2*NodeStride+3]+=.15f;
+            baseline->recall(patch,rate/9,1); metered->recall(patch,rate/9,1);
+        }
+        baseline->render(dry.data(),197,true);
+        metered->render(monitored.data(),197,true);
+        assert(dry==monitored);
+        tap.read(checkBlock);
+    }
+    assert(windows>=8);
+}
+
 void checkFractureAccent(int rate) {
     Patch patch{};
     patch[Level] = .6f;
@@ -1329,10 +1365,65 @@ void checkRadioNodes(int rate) {
     std::printf("Radio nodes at %d Hz: solo, detail, matrix, strikes, clips and eight-node feedback passed\n",rate);
 }
 
+static void checkReactivePhase(int rate) {
+    NodeInsert bus;
+    BayModule slot;
+    float controls[NodeInsert::Stride]{},fx[16]{};
+    std::array<float,4> response{.32f,1.f,.4f,.45f};
+    controls[0]=NodeInsert::ReactivePhase;
+    bus.reset(rate);bus.set(controls,true,response.data());
+    controls[0]=BayModule::ReactivePhase;
+    slot.prepare(rate);slot.set(controls,fx,true,response.data());
+    float rest=0,loud=0,late=0;
+    for(int i=0;i<rate*2;i++) {
+        const float in=i>=rate/4 && i<rate/2 ? .16f*std::cos(Tau*193*i/rate) : 0.f;
+        const float a=bus.process(in), b=slot.process(in);
+        assert(std::isfinite(a) && std::abs(a-b)<1.e-6f);
+        if(i==rate/5) rest=bus.reactivePosition();
+        if(i==rate/2) loud=bus.reactivePosition();
+        if(i==rate/2+rate/100) assert(bus.reactivePosition()>rest+.12f);
+        if(i==2*rate-1) late=bus.reactivePosition();
+    }
+    assert(std::abs(rest-.32f*4.25f/7.f)<.001f && loud>rest+.15f && late<loud-.10f);
+
+    // Listen on the input so suppressing an externally held pitch doesn't
+    // release its notch and let the same tone immediately return.
+    for(float hz:{72.f,440.f,3900.f}) {
+        ResonanceEscape escape; escape.prepare(rate);
+        double inEnergy=0, outEnergy=0;
+        for(int i=0;i<rate*4;i++) {
+            float in=.12f*std::sin(Tau*hz*double(i)/rate);
+            escape.listen(in);
+            float out=escape.process(in,1.f,.3f);
+            if(i<rate/2) assert(out==in);
+            if(i>rate*3) { inEnergy+=in*in;outEnergy+=out*out; }
+        }
+        assert(outEnergy<.005*inEnergy);
+        escape.clear();
+        uint32_t random=17;
+        for(int i=0;i<rate*2;i++) {
+            random=1664525u*random+1013904223u;
+            float in=(float(random>>8)/8388608.f-1.f)*.02f;
+            escape.listen(in);
+            assert(escape.process(in,1.f,.3f)==in);
+        }
+    }
+    // The return and last slot have distinct continuous automation addresses.
+    Patch p{};
+    ClipPacket points{};points[0]=500;points[1]=4;
+    for(int j=0;j<2;j++) {
+        const int i=2+6*j;
+        points[i]=points[i+3]=j?Parameters-1:ReactiveBus+1;
+        points[i+4]=2048;points[i+5]=1;
+    }
+    ControlClip clip;clip.load(points,1);clip.apply(p,1024);
+    assert(p[ReactiveBus+1]==.5f && p[Parameters-1]==.5f);
+}
+
 static void checkFactoryAudio(const char* file,int rate) {
     std::ifstream in(file); int count=0, parameters=0;
     in>>count>>parameters;
-    assert(count==6 && parameters==Parameters);
+    assert(count==7 && parameters==Parameters);
     for(int i=0;i<count;++i) {
         Patch base{}; ClipPacket packet{};
         for(auto& value:base) in>>value;
@@ -1351,13 +1442,26 @@ static void checkFactoryAudio(const char* file,int rate) {
             for(int s=0;s<2;s++) dry[BayOffset+(2*n+s)*NodeInsert::Stride]=0;
             for(int j=0;j<4;j++) dry[BayWires+3*(4*n+j)]=0;
         }
+        if(base[BusInsert]==NodeInsert::ReactivePhase) { dry=base; dry[ReactiveBus+1]=0; } // Same path, fixed phase.
         auto reference=std::make_unique<SceneMixer>(); reference->useClips(bank); reference->prepare(rate);
         reference->setOutput(dry[Level]); reference->recall(dry,0,i);
         std::array<float,512> frame{},dryFrame{}; double energy=0,difference=0; float peak=0;
         int samples=0;
+        // Count upward crossings per quarter second in the late part of this
+        // pitched scene. An initial change followed by a fixed drone must fail.
+        std::array<int,32> crossings{};
+        float previous=0;
         for(int offset=0;offset<clip->frames(rate);offset+=256) {
             mixer->render(frame.data(),256,true);
             reference->render(dryFrame.data(),256,true);
+            if(base[BusInsert]==NodeInsert::ReactivePhase) {
+                for(int f=0;f<256;f++) {
+                    const float mono=frame[2*f]+frame[2*f+1];
+                    const int bin=(offset+f)/(rate/4);
+                    if(previous<0 && mono>=0 && bin<32) ++crossings[bin];
+                    previous=mono;
+                }
+            }
             for(size_t j=0;j<frame.size();j++) {
                 const float v=frame[j],delta=v-dryFrame[j];
                 difference+=double(delta)*delta;
@@ -1369,6 +1473,12 @@ static void checkFactoryAudio(const char* file,int rate) {
         std::printf("Factory %d @ %d Hz: RMS %.5f, peak %.4f\n",i+1,rate,rms,peak);
         assert(rms>.0006 && peak>.003 && mixer->playingClipSlot()==i);
         assert(difference>.0004*energy);
+        if(base[BusInsert]==NodeInsert::ReactivePhase) {
+            for(int first:{8,20}) {
+                auto range=std::minmax_element(crossings.begin()+first,crossings.begin()+first+12);
+                assert(*range.first>5 && *range.second>1.5f*(*range.first));
+            }
+        }
     }
 }
 
@@ -1597,6 +1707,7 @@ int main(int argc,char** argv) {
     for (int rate : {48000, 96000}) {
         checkNetworkVoices(rate);
         checkExtensions(rate);
+        checkReactivePhase(rate);
         if(argc==2) checkFactoryAudio(argv[1],rate);
         checkRadioNodes(rate);
         checkHeldRelay(rate);
@@ -1607,6 +1718,7 @@ int main(int argc,char** argv) {
         checkBursts(rate);
         checkNetworkExtensions(rate);
         checkAnalysisTap(rate);
+        checkNodeAnalysis(rate);
         checkMonitorMix(rate);
         checkInsertBay(rate);
         checkInsertFeedbackGuard(rate);

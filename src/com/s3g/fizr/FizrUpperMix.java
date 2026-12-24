@@ -12,12 +12,12 @@ import static com.s3g.fizr.FizrStyle.*;
 /** Wide strip and monitor panels in the same 960 x 540 coordinates as the patch. */
 final class FizrUpperMix {
     private static final int LEFT = 30, WIDTH = 100, TOP = 78, BOTTOM = 522, FADER_TOP = 176, FADER_END = 419;
-    private static final int CLOSE = 2, NODE_METERS = 3, MIX_METERS = 4, OPEN_PAN = 5, OTHER_STRIPS = 6;
+    private static final int CLOSE = 2, OPEN_PAN = 3, OTHER_STRIPS = 4, FIRST_METER_TAB = 5;
     private static final int MUTE_BUTTON = 8, SOLO_BUTTON = MUTE_BUTTON + NODES, SELECT_NODE = SOLO_BUTTON + NODES;
     private static final int HEADER_WIDTH = 150, PAN_X = 624, BACK_X = 780;
     private static final float HEADER_TOP = 20.5f, HEADER_BOTTOM = 73.5f;
     private static final float SWITCH_TOP = 458.5f, SWITCH_BOTTOM = 507;
-    private static final int METER_TAB_X = 620, METER_TAB_STRIDE = 156;
+    private static final int METER_TAB_X = 464, METER_TAB_STRIDE = 156;
     private static final FizrState DEFAULTS = new FizrState();
     private final FizrActivity app;
     private final View host;
@@ -25,7 +25,8 @@ final class FizrUpperMix {
     private final BoxTouch[] faders = new BoxTouch[2 * (NODES + 1)];
     private final int[] owners = new int[faders.length], levels = new int[faders.length];
     private final String[] values = new String[101], nodeTitles = new String[NODES];
-    private final FizrCanvasButton panKey, backKey, nodesTab, mixTab, sendsKey, mixerKey;
+    private final FizrCanvasButton panKey, backKey, sendsKey, mixerKey;
+    private final FizrCanvasButton[] meterTabs = new FizrCanvasButton[3];
     private final FizrCanvasButton[] mute = new FizrCanvasButton[NODES], solo = new FizrCanvasButton[NODES];
     private int commandPointer = -1, pressed = -1;
     private boolean inside, dispatching, pending, edited;
@@ -43,8 +44,9 @@ final class FizrUpperMix {
         mixerKey = FizrCanvasButton.command(host, "MIXER");
         panKey = FizrCanvasButton.command(host, "PAN");
         backKey = FizrCanvasButton.command(host, "BACK");
-        nodesTab = FizrCanvasButton.tab(host, "NODES");
-        mixTab = FizrCanvasButton.tab(host, "MIX");
+        meterTabs[0] = FizrCanvasButton.tab(host, "LEVEL");
+        meterTabs[1] = FizrCanvasButton.tab(host, "SPECTRUM");
+        meterTabs[2] = FizrCanvasButton.tab(host, "MIX");
         for (int i = 0; i < NODES; i++) {
             nodeTitles[i] = "N" + (i + 1);
             mute[i] = FizrCanvasButton.mixerSwitch(host, "M", RECORD);
@@ -78,13 +80,13 @@ final class FizrUpperMix {
 
     void meters(Canvas c, FizrAnalysisDisplay display, FizrNodeMeters bars, float viewScale) {
         text(c, "METERS", 30, 53, 19, TEXT, false);
-        for (int i = 0; i < 2; i++) {
+        for (int i = 0; i < meterTabs.length; i++) {
             int x = METER_TAB_X + i * METER_TAB_STRIDE;
-            FizrCanvasButton tab = i == 0 ? nodesTab : mixTab;
-            tab.selectTab(app.meterMix == (i == 1));
-            tab.draw(c, x, HEADER_TOP, x + HEADER_WIDTH, 77, viewScale, pressed(i == 0 ? NODE_METERS : MIX_METERS));
+            FizrCanvasButton tab = meterTabs[i];
+            tab.selectTab(app.meterPage == i);
+            tab.draw(c, x, HEADER_TOP, x + HEADER_WIDTH, 77, viewScale, pressed(FIRST_METER_TAB + i));
         }
-        if (app.meterMix) {
+        if (app.meterPage == FizrActivity.MIX_METERS) {
             display.draw(c, app.outputActive(), 0);
             float gain = app.outputActive() ? app.telemetry[MASTER + 1] : 1f;
             int tenths = (int) Math.round(-200 * Math.log10(Math.max(.001f, Math.min(1f, gain))));
@@ -93,10 +95,12 @@ final class FizrUpperMix {
                 reductionLabel = String.format(Locale.US, "LIMITER   %.1f dB reduction", tenths * .1f);
             }
             text(c, reductionLabel, 68, 519, 14, DIM, false);
+        } else if (app.meterPage == FizrActivity.SPECTRUM_METERS) {
+            display.drawNodes(c, app.outputActive(), app.node);
         } else {
             int save = c.save();
             c.translate(30, 96);
-            bars.drawBars(c, 900, 410);
+            bars.drawBars(c, 900, 410, display);
             c.restoreToCount(save);
         }
     }
@@ -190,8 +194,8 @@ final class FizrUpperMix {
             if (x >= BACK_X && x < BACK_X + HEADER_WIDTH) return CLOSE;
         } else if (!app.mixerOpen && y >= HEADER_TOP && y < 77) {
             float tab = x - METER_TAB_X;
-            if (tab >= 0 && tab < HEADER_WIDTH) return NODE_METERS;
-            if (tab >= METER_TAB_STRIDE && tab < METER_TAB_STRIDE + HEADER_WIDTH) return MIX_METERS;
+            if (tab >= 0 && tab < meterTabs.length * METER_TAB_STRIDE && tab % METER_TAB_STRIDE < HEADER_WIDTH)
+                return FIRST_METER_TAB + (int)(tab / METER_TAB_STRIDE);
         }
         int i = strip(x);
         if (app.mixerOpen && i >= 0 && i < NODES) {
@@ -307,7 +311,7 @@ final class FizrUpperMix {
 
     private void activate(int command) {
         if (command == CLOSE) app.setMixerOpen(false);
-        else if (command == NODE_METERS || command == MIX_METERS) app.setMeterMix(command == MIX_METERS);
+        else if (command >= FIRST_METER_TAB && command < FIRST_METER_TAB + meterTabs.length) app.setMeterPage(command-FIRST_METER_TAB);
         else if (command == OTHER_STRIPS) app.openStrips(!app.mixSends);
         else if (command == OPEN_PAN) app.openPan();
         else if (command >= SELECT_NODE) app.selectNode(command - SELECT_NODE);

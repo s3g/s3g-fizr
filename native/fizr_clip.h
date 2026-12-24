@@ -81,6 +81,7 @@ public:
 
 private:
     static bool discrete(int param) noexcept {
+        if (param >= ReactiveBus) return false;
         if (param >= BayWires) return (param-BayWires)%3!=1;
         if (param >= BayFx) return false;
         if (param >= BayOffset) return (param-BayOffset)%NodeInsert::Stride<=NodeInsert::Bypass;

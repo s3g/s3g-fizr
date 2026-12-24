@@ -66,8 +66,8 @@ final class FizrAudio implements AutoCloseable {
     void clear() { if (handle != 0) clear(handle); }
     void meter(float[] data) { if (handle != 0) meter(handle, data); }
     void captureWires(boolean enabled) { if (handle != 0) captureWires(handle, enabled); }
-    void captureAnalysis(boolean enabled) { if (handle != 0) captureAnalysis(handle, enabled); }
-    int readAnalysis(float[] data) { return handle == 0 ? 0 : readAnalysis(handle, data); }
+    void captureAnalysis(int channels) { if (handle != 0) captureAnalysis(handle, channels); }
+    int readAnalysis(int channels, float[] data) { return handle == 0 ? 0 : readAnalysis(handle, channels, data); }
     void readWires(float[] data) { if (handle != 0) readWires(handle, data); }
     int rate() { return handle == 0 ? 0 : rate(handle); }
     int xruns() { return handle == 0 ? 0 : xruns(handle); }
@@ -103,8 +103,8 @@ final class FizrAudio implements AutoCloseable {
     private static native void meter(long handle, float[] output);
     private static native void captureWires(long handle, boolean enabled);
     private static native void readWires(long handle, float[] output);
-    private static native void captureAnalysis(long handle, boolean enabled);
-    private static native int readAnalysis(long handle, float[] output);
+    private static native void captureAnalysis(long handle, int channels);
+    private static native int readAnalysis(long handle, int channels, float[] output);
     private static native void captureAudio(long handle, boolean enabled);
     private static native int captureDrops(long handle);
     private static native int readCapture(long handle, short[] samples, long[] info);
