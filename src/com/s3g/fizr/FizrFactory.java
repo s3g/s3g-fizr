@@ -116,7 +116,7 @@ final class FizrFactory {
         boolean classic=type<BAY_ECHO;
         int count=classic ? INSERT_LABELS[type].length : FX_LABELS[type-BAY_ECHO].length;
         if(controls.length!=count) throw new IllegalArgumentException("Factory insert control count");
-        int first=classic ? base+INSERT_MACROS+3*(type-1) : bayFx(node,slot)+FX_START[type-BAY_ECHO];
+        int first=bayControlBase(node,slot,type);
         patch.set(base,type);
         for(int i=0;i<count;i++) patch.set(first+i,controls[i]);
     }
@@ -143,7 +143,7 @@ final class FizrFactory {
         while(slot==reservedSlot || (slot<score.scenes.length && score.scenes[slot]!=null)) slot++;
         FizrFactory scene=new FizrFactory(index);
         score.ensureSlot(slot);
-        score.scenes[slot]=scene.patch; score.names[slot]=NAMES[index]; score.clips[slot]=scene.clip;
+        score.scenes[slot]=scene.patch; score.names[slot]=NAMES[index]; score.clips[slot][0]=scene.clip;
         return slot;
     }
 }

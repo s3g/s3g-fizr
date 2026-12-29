@@ -517,6 +517,27 @@ void checkControlClip(int rate) {
     mixer.useClips(clips.read());
     render(64);
     assert(mixer.controls()[0] == patch[0]);
+
+    // Replace the selected clip of a sounding scene. An edit in the same
+    // variant retains phase. A different variant starts with its tick-zero value.
+    packet[1] = 2;
+    clips.edit(73, packet, 3);
+    clips.publish(); mixer.useClips(clips.read()); render(1);
+    assert(mixer.playingClipVariant()==3 && mixer.controls()[0]==.3f && mixer.clipTick()<2);
+    render(period/2);
+    clips.edit(73, packet, 3);
+    clips.publish(); mixer.useClips(clips.read()); render(1);
+    assert(mixer.clipTick()>=ClipTicks/2 && mixer.controls()[0]==-.3f);
+    packet[2] = packet[5] = MotionOffset;
+    clips.edit(73, packet, 1);
+    clips.publish(); mixer.useClips(clips.read()); render(1);
+    assert(mixer.playingClipVariant()==1 && mixer.clipTick()<2 && mixer.controls()[0]==patch[0]);
+    assert(mixer.controls()[MotionOffset]==.3f);
+    packet[0]=4000; packet[1]=0;
+    clips.edit(73,packet,2);
+    clips.publish(); mixer.useClips(clips.read()); render(64);
+    assert(mixer.playingClipVariant()==2 && mixer.playingClipSlot()==-1 && mixer.controls()[MotionOffset]==patch[MotionOffset]);
+
 }
 
 void checkRingPan() {
@@ -1413,11 +1434,11 @@ static void checkReactivePhase(int rate) {
     ClipPacket points{};points[0]=500;points[1]=4;
     for(int j=0;j<2;j++) {
         const int i=2+6*j;
-        points[i]=points[i+3]=j?Parameters-1:ReactiveBus+1;
+        points[i]=points[i+3]=j?GrainSlots-1:ReactiveBus+1;
         points[i+4]=2048;points[i+5]=1;
     }
     ControlClip clip;clip.load(points,1);clip.apply(p,1024);
-    assert(p[ReactiveBus+1]==.5f && p[Parameters-1]==.5f);
+    assert(p[ReactiveBus+1]==.5f && p[GrainSlots-1]==.5f);
 }
 
 static void checkFactoryAudio(const char* file,int rate) {
@@ -1642,6 +1663,80 @@ static void checkInsertBay(int rate) {
     assert(std::hypot(upX,upY)>5*std::hypot(downX,downY));
 }
 
+static void checkLiveGrains(int rate) {
+    const float fx[16]{};
+    std::array<float,NodeInsert::Stride> slot{};
+    for(int type:{LiveGrains::Grains,LiveGrains::Pulsar,LiveGrains::Weave}) {
+        BayModule module;
+        module.prepare(rate,type==LiveGrains::Weave?4:BayModule::SlotHistorySeconds);
+        slot[0]=float(type);
+        std::array<float,8> p{};
+        if(type==LiveGrains::Grains) p={80,23,7,1,110,.3f,1,0};
+        else if(type==LiveGrains::Pulsar) p={.5f,.5f,100,1,0,0,0,50};
+        else p={450,3,.6f,.5f,0};
+        module.set(slot.data(),fx,true,nullptr,p.data());
+        double energy=0,delta=0;
+        for(int i=0;i<rate;i++) {
+            float dry=.3f*std::sin(i*Tau*225/rate);
+            float wet=module.process(dry);
+            assert(std::isfinite(wet) && std::abs(wet)<=.301f);
+            if(i>=rate/2) { energy+=wet*wet; delta+=(wet-dry)*(wet-dry); }
+        }
+        assert(energy>.01 && delta>.01);
+        if(type!=LiveGrains::Pulsar) {
+            p[type==LiveGrains::Weave?4:7]=1;
+            module.set(slot.data(),fx,false,nullptr,p.data());
+            energy=0;
+            for(int i=0;i<2*rate;i++) {
+                float wet=module.process(0);
+                if(i>3*rate/2) energy+=wet*wet;
+            }
+            assert(energy>.01); // Recall of held, previously captured sound without new input.
+        } else {
+            p[5]=1; module.set(slot.data(),fx,false,nullptr,p.data());
+            for(int i=0;i<rate/2;i++) module.process(.1f);
+            assert(std::abs(module.process(.1f))<.00001f);
+        }
+        for(int i=0;i<rate;i++) module.process(0,false);
+        assert(!module.ringing());
+        module.reset();
+        for(int i=0;i<rate/3;i++) assert(module.process(0)==0);
+    }
+    // Measure one isolated two-second window down to its last samples. Freeze
+    // the Grains source so this also exercises the usable history at wrap.
+    for(int type:{LiveGrains::Grains,LiveGrains::Pulsar}) {
+        BayModule module;
+        module.prepare(rate);
+        slot[0]=float(type);
+        std::array<float,8> settings=type==LiveGrains::Grains
+                ? std::array<float,8>{2000,2,0,1,110,0,2,0}
+                : std::array<float,8>{0,-.1f,2000,1,0,0,2,50};
+        module.set(slot.data(),fx,true,nullptr,settings.data());
+        for(int i=0;i<2*rate+50;i++) module.process(.25f,false);
+        if(type==LiveGrains::Grains) {
+            settings[7]=1;
+            module.set(slot.data(),fx,false,nullptr,settings.data());
+        }
+        int lastAudible=-1;
+        for(int i=0;i<=2*rate;i++) {
+            float wet=module.process(type==LiveGrains::Grains?0.f:.25f,i==0);
+            if(wet>.00001f) lastAudible=i;
+            if(i==rate) assert(wet>.249f);
+        }
+        assert(lastAudible>2*rate-16 && lastAudible<2*rate-1 && !module.ringing());
+    }
+    // A held source and burst pattern are stepped in a clip; wet mix interpolates.
+    Patch p{}; ClipPacket points{}; points[0]=500; points[1]=6;
+    const int ids[]={GrainSlots+3,GrainSlots+12,WeaveReturn+4};
+    for(int j=0;j<3;j++) {
+        int i=2+6*j; points[i]=points[i+3]=ids[j]; points[i+4]=2048;points[i+5]=1;
+    }
+    ControlClip clip; clip.load(points,1); clip.apply(p,1024);
+    assert(p[ids[0]]==.5f && p[ids[1]]==0 && p[ids[2]]==0);
+    clip.apply(p,2048); assert(p[ids[1]]==1 && p[ids[2]]==1);
+    std::printf("Live Grains, Pulsar, Weave: hold, windows, drain, recall and clip lanes at %d Hz passed\n",rate);
+}
+
 static void checkInsertFeedbackGuard(int rate) {
     InsertBay bay;
     bay.prepare(rate);
@@ -1701,6 +1796,59 @@ static void checkInsertFeedbackGuard(int rate) {
     assert(bay.guardStatus(7)==0);
 }
 
+static void checkInsertRollAudio(const char* path, int rate) {
+    std::ifstream in(path);
+    int count=0;
+    Patch patch{};
+    auto engine=std::make_unique<Engine>();
+    engine->prepare(rate);
+    std::array<float,512> audio{};
+    while(in >> patch[0]) {
+        for(int i=1;i<Parameters;i++) { in >> patch[i]; assert(in.good()); }
+        // Change a complete bay on the running renderer, including any prior effect tails.
+        engine->setPatch(patch);
+        engine->strike(255,false);
+        double energy=0;
+        for(int frame=0;frame<rate/2;frame+=256) {
+            engine->render(audio.data(),256,true);
+            for(float sample:audio) {
+                assert(std::isfinite(sample) && std::abs(sample)<=.881f);
+                energy+=sample*sample;
+            }
+        }
+        assert(energy>.001);
+        count++;
+    }
+    assert(count==8);
+    std::printf("Random insert patches: %d live changes at %d Hz passed\n",count,rate);
+}
+
+static void checkWholePatchAudio(const char* path,int rate) {
+    std::ifstream in(path);
+    auto engine=std::make_unique<Engine>();
+    engine->prepare(rate);
+    Patch p{};
+    int patches=0;
+    while(in >> p[0]) {
+        for(int i=1;i<Parameters;i++) { in >> p[i]; assert(in.good()); }
+        if(patches==0) engine->startScene(p);
+        else { engine->setPatch(p,rate/20,true); engine->reseed(); }
+        double energy=0; float peak=0;
+        std::array<float,512> frame{};
+        for(int offset=0;offset<rate;offset+=256) {
+            engine->render(frame.data(),256,true);
+            for(float v:frame) {
+                assert(std::isfinite(v) && std::abs(v)<=.881f);
+                if(offset>=rate/4) { peak=std::max(peak,std::abs(v)); energy+=double(v)*v; }
+            }
+        }
+        assert(peak>.002f && energy/rate>1.e-7);
+        patches++;
+    }
+    assert(patches==12);
+    std::printf("Whole patch audio: %d profile changes at %d Hz passed\n",patches,rate);
+}
+
 int main(int argc,char** argv) {
     checkCaptureTap();
     checkRingPan();
@@ -1708,7 +1856,10 @@ int main(int argc,char** argv) {
         checkNetworkVoices(rate);
         checkExtensions(rate);
         checkReactivePhase(rate);
-        if(argc==2) checkFactoryAudio(argv[1],rate);
+        checkLiveGrains(rate);
+        if(argc>=2) checkFactoryAudio(argv[1],rate);
+        if(argc>=3) checkInsertRollAudio(argv[2],rate);
+        if(argc>=4) checkWholePatchAudio(argv[3],rate);
         checkRadioNodes(rate);
         checkHeldRelay(rate);
         checkRelay(rate);

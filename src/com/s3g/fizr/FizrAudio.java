@@ -24,20 +24,20 @@ final class FizrAudio implements AutoCloseable {
         patch(handle, controls, milliseconds, slot, routeFadeMs, fadeChangedRoutes);
     }
 
-    void clip(int slot, FizrClip clip) {
+    void clip(int slot, FizrScore score) {
         if (handle == 0) return;
-        clip.pack(clipData);
-        clip(handle, slot, clipData, true);
+        score.selectedClip(slot).pack(clipData);
+        clip(handle, slot, score.selectedClipIndex[slot], clipData, true);
     }
 
     void replaceClips(FizrScore score) {
         if (handle == 0) return;
         beginClips(handle);
         for (int i = 0; i < score.clips.length; i++) {
-            FizrClip clip = score.clips[i];
-            if (clip.length != FizrClip.DEFAULT_LENGTH || (clip.enabled && !clip.lanes.isEmpty())) {
+            FizrClip clip = score.selectedClip(i);
+            if (score.selectedClipIndex[i] != 0 || clip.length != FizrClip.DEFAULT_LENGTH || (clip.enabled && !clip.lanes.isEmpty())) {
                 clip.pack(clipData);
-                clip(handle, i, clipData, false);
+                clip(handle, i, score.selectedClipIndex[i], clipData, false);
             }
         }
         publishClips(handle);
@@ -54,8 +54,8 @@ final class FizrAudio implements AutoCloseable {
 
     void holdSequence(boolean paused) { if (handle != 0) holdSequence(handle, paused); }
     void sequence(boolean enabled) { if (handle != 0) sequence(handle, enabled); }
-    int readScene(float[] data) { return readScene(data, -1); }
-    int readScene(float[] data, int slot) { return handle == 0 ? -1 : readScene(handle, data, slot); }
+    int readScene(float[] data) { return readScene(data, -1, -1); }
+    int readScene(float[] data, int slot, int variant) { return handle == 0 ? -1 : readScene(handle, data, slot, variant); }
 
     int start() { return handle == 0 ? -1 : start(handle); }
     void stop() { if (handle != 0) stop(handle); }
@@ -89,7 +89,7 @@ final class FizrAudio implements AutoCloseable {
     private static native boolean pauseComplete(long handle);
     private static native void run(long handle, boolean run);
     private static native void patch(long handle, float[] input, int milliseconds, int slot, int routeFadeMs, boolean fadeChangedRoutes);
-    private static native void clip(long handle, int slot, float[] input, boolean publish);
+    private static native void clip(long handle, int slot, int variant, float[] input, boolean publish);
     private static native void beginClips(long handle);
     private static native void publishClips(long handle);
     private static native void restartClip(long handle);
@@ -97,7 +97,7 @@ final class FizrAudio implements AutoCloseable {
     private static native void program(long handle, float[] input);
     private static native void holdSequence(long handle, boolean paused);
     private static native void sequence(long handle, boolean enabled);
-    private static native int readScene(long handle, float[] output, int slot);
+    private static native int readScene(long handle, float[] output, int slot, int variant);
     private static native void gesture(long handle, int event, int mask);
     private static native void clear(long handle);
     private static native void meter(long handle, float[] output);

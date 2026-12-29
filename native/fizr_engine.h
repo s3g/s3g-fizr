@@ -40,7 +40,8 @@ inline constexpr int BusSend=Detail+Nodes*DetailStride, BusDest=BusSend+Nodes, B
         PuckCutZ=PuckWindow+1, PuckSpliceZ=PuckWindow+2, PuckGrainZ=PuckWindow+3, RelayMode=PuckGrainZ+1, RelayHold=RelayMode+Nodes, RelayHops=RelayHold+Nodes,
         RelayDelay=RelayHops+1, RadioOffset=RelayDelay+1, RadioStride=6, NatureOffset=RadioOffset+RadioStride*Nodes,
         NatureStride=11, ExtraOffset=NatureOffset+NatureStride*Nodes, ExtraStride=20, BayOffset=ExtraOffset+ExtraStride*Nodes, BayFx=BayOffset+16*NodeInsert::Stride,
-        BayWires=BayFx+24*16, ReactiveBus=BayWires+32*3, ReactiveSlots=ReactiveBus+4, Parameters=ReactiveSlots+Nodes*3*4;
+        BayWires=BayFx+24*16, ReactiveBus=BayWires+32*3, ReactiveSlots=ReactiveBus+4, GrainSlots=ReactiveSlots+Nodes*3*4, GrainStride=16,
+        WeaveReturn=GrainSlots+Nodes*3*GrainStride, Parameters=WeaveReturn+5;
 inline constexpr int extraControl(int node,int field) { return ExtraOffset+node*ExtraStride+field; }
 inline constexpr int natureControl(int node, int field) { return NatureOffset+node*NatureStride+field; }
 inline constexpr int radioControl(int node, int field) { return RadioOffset+node*RadioStride+field; }
@@ -149,6 +150,7 @@ public:
         gateSlew_ = 1.f - std::exp(-1.f / (rate * .002f));
         energySlew_ = 1.f - std::exp(-1.f / (rate * .050f));
         bay_.prepare(rate);
+        busInsert_.prepare(rate,4,917);
         for (int n=0; n<Nodes; ++n) { fracture_[n].prepare(n); relay_[n].prepare(rate); }
         sendFx_.prepare(rate);
         dc_ = std::exp(-Tau * 22.f / rate);
@@ -267,7 +269,7 @@ public:
         for (auto& cell : relay_) cell.reset();
         cancelBursts();
         for (int n=0; n<Nodes; ++n) fracture_[n].reset(n);
-        busInsert_.reset(rate_);
+        busInsert_.reset();
         busActive_=false; busSignal_=0;
         busGains_.fill(0); busTaps_.fill(0);
         bay_.reset();
@@ -709,10 +711,13 @@ private:
                 const int slot=s==0 ? InsertOffset+dst*NodeInsert::Stride : BayOffset+(2*dst+s-1)*NodeInsert::Stride;
                 const int fx=BayFx+(dst*3+s)*16;
                 const int reactive=ReactiveSlots+4*(dst*3+s);
-                if (!configured_ || !std::equal(next.data()+reactive,next.data()+reactive+4,patch_.data()+reactive)
+                int grain=GrainSlots+GrainStride*(dst*3+s);
+                if (!configured_ || !std::equal(next.data()+grain,next.data()+grain+GrainStride,patch_.data()+grain)
+                        || !std::equal(next.data()+reactive,next.data()+reactive+4,patch_.data()+reactive)
                         || !std::equal(next.data()+slot,next.data()+slot+NodeInsert::Stride,patch_.data()+slot)
                         || !std::equal(next.data()+fx,next.data()+fx+16,patch_.data()+fx))
-                    bay_.set(dst,s,next.data()+slot,next.data()+fx,!configured_,next.data()+reactive);
+                    bay_.set(dst,s,next.data()+slot,next.data()+fx,!configured_,next.data()+reactive,
+                            next.data()+grain+(int(next[slot])==LiveGrains::Pulsar?8:0));
             }
             for(int j=0;j<4;j++) {
                 const int id=BayWires+3*(dst*4+j);
@@ -728,8 +733,15 @@ private:
                                      (touches & 2) ? next[PuckSpliceZ] : 0.f, (touches & 4) ? next[PuckGrainZ] : 0.f);
         puckTargets_ = touches ? int(next[PuckMask]) : 0;
         if (!configured_ || !std::equal(next.begin()+BusInsert,next.begin()+PuckRate,patch_.begin()+BusInsert)
-                || !std::equal(next.data()+ReactiveBus,next.data()+ReactiveSlots,patch_.data()+ReactiveBus))
-            busInsert_.set(next.data()+BusInsert,!configured_,next.data()+ReactiveBus);
+                || !std::equal(next.data()+ReactiveBus,next.data()+ReactiveSlots,patch_.data()+ReactiveBus)
+                || !std::equal(next.begin()+WeaveReturn,next.end(),patch_.begin()+WeaveReturn)) {
+            std::array<float,NodeInsert::Stride> slot{};
+            std::copy_n(next.data()+BusInsert,slot.size(),slot.begin());
+            slot[0]=std::clamp(slot[0],0.f,6.f);
+            if(int(slot[0])==6) slot[0]=LiveGrains::Weave;
+            else if(int(slot[0])==NodeInsert::ReactivePhase) slot[0]=BayModule::ReactivePhase;
+            busInsert_.set(slot.data(),nullptr,!configured_,next.data()+ReactiveBus,next.data()+WeaveReturn);
+        }
         if(!configured_ || patch_[React]!=next[React]) {
             blockPeaks_.fill(0); above_.fill(false); detector_.fill(0); edge_.fill(0);
         }
@@ -766,7 +778,7 @@ private:
         if (busActive_ && patch_[BusReturn]==0 &&
             std::all_of(busGains_.begin(),busGains_.end(),[](float gain){return std::abs(gain)<.00001f;})) {
             busActive_=false; busSignal_=0; busGains_.fill(0); busTaps_.fill(0);
-            if(int(patch_[BusInsert])==NodeInsert::ReactivePhase) busInsert_.reset(rate_);
+            if(int(patch_[BusInsert])>=NodeInsert::ReactivePhase) busInsert_.reset();
         }
         if (patch_[BusReturn]!=0) busActive_=true;
         const int shape = static_cast<int>(patch_[Shape]);
@@ -823,7 +835,7 @@ private:
     std::array<FractureCell, Nodes> fracture_{};
     PuckShape puckShape_ = PuckShape::make(48000, 0, 0, 0, 0, 0);
     int puckTargets_ = 0;
-    NodeInsert busInsert_;
+    BayModule busInsert_;
     std::array<float,Nodes> busGains_{},busTaps_{},detector_{},edge_{},blockPeaks_{};
     std::array<bool,Nodes> above_{};
     bool busActive_=false;

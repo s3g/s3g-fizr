@@ -17,11 +17,10 @@ final class FizrInsertBay extends LinearLayout {
     private final FizrActivity app;
     private final TextView hint;
     private final Field field;
-    private final Button[] types=new Button[BAY_TYPES.length];
+    private final Button undoRoll;
     private Action operation=Action.EDIT;
     private int source=-1, originNode, originSlot;
     private int[][] copied;
-    private int lastKind=-1;
 
     FizrInsertBay(FizrActivity app) {
         super(app); this.app=app;
@@ -29,26 +28,14 @@ final class FizrInsertBay extends LinearLayout {
         int pad=dp(app,8); setPadding(pad,pad,pad,pad);
         LinearLayout tools=new LinearLayout(app); addView(tools);
         addKey(tools,"BACK",app::exitBay);
+        addKey(tools,"RND BAY",()->app.rollInsertBay(false)).setContentDescription("Randomize insert patchbay");
+        undoRoll=addKey(tools,"UNDO RND",()->app.rollInsertBay(true));
         addKey(tools,"COPY SLOT",()->begin(Action.COPY));
         addKey(tools,"COPY ROW",()->begin(Action.ROW));
         addKey(tools,"SWAP",()->begin(Action.SWAP));
         addKey(tools,"DONE",this::cancelAction);
         field=new Field(); addView(field,new LayoutParams(-1,0,1));
         hint=label(app,"",DIM,13); addView(hint,new LayoutParams(-1,dp(app,27)));
-        LinearLayout palette=new LinearLayout(app); addView(palette);
-        for(int k=0;k<types.length;k++) {
-            final int type=k;
-            types[k]=addKey(palette,BAY_TYPES[k],()->{
-                cancelAction();
-                if(app.bayJack>=0) app.baySelect(app.node,Math.min(app.bayJack,2),-1);
-                app.edit(baySlot(app.node,app.baySlot),type,true);
-                refresh();
-            });
-            if(k==BAY_REACTIVE) types[k].setContentDescription("Reactive phase");
-            if(k==BAY_THROAT) types[k].setContentDescription("Throat");
-            if(k==BAY_MOD_DELAY) types[k].setContentDescription("Modulated delay");
-            if(k==BAY_FREQ_SHIFT) types[k].setContentDescription("Frequency shifter");
-        }
         refresh();
     }
     private Button addKey(LinearLayout row,String title,Runnable task) {
@@ -60,12 +47,11 @@ final class FizrInsertBay extends LinearLayout {
         return (((int)app.telemetry[BAY_GUARD+port/4]) & (firstBit<<(port%4)))!=0;
     }
     void refresh() {
-        if(app.bayJack<0) source=-1;
-        int kind=app.displayedValue(baySlot(app.node,app.baySlot));
-        if(lastKind!=kind) {
-            for(int i=0;i<types.length;i++) tab(types[i],i==kind);
-            lastKind=kind;
+        boolean undoAvailable=app.canUndoBayRoll() && app.recordClipSlot<0;
+        if(undoRoll.isEnabled()!=undoAvailable) {
+            undoRoll.setEnabled(undoAvailable); undoRoll.setAlpha(undoAvailable?1f:.45f);
         }
+        if(app.bayJack<0) source=-1;
         int guarded=-1;
         for(int n=0;n<NODES;n++) {
             int muted=((int)app.telemetry[BAY_GUARD+n])&15;
@@ -108,7 +94,8 @@ final class FizrInsertBay extends LinearLayout {
         refresh();
     }
     private int[] snapshot(int n,int s) {
-        int[] v=new int[INSERT_STRIDE+16+4];
+        int[] v=new int[INSERT_STRIDE+16+4+GRAIN_STRIDE];
+        for(int i=0;i<GRAIN_STRIDE;i++) v[INSERT_STRIDE+20+i]=app.displayedValue(grainSlot(n,s)+i);
         for(int i=0;i<4;i++) v[INSERT_STRIDE+16+i]=app.displayedValue(reactiveSlot(n,s)+i);
         for(int i=0;i<INSERT_STRIDE+16;i++) v[i]=app.displayedValue(i<INSERT_STRIDE ? baySlot(n,s)+i : bayFx(n,s)+i-INSERT_STRIDE);
         return v;
@@ -117,8 +104,10 @@ final class FizrInsertBay extends LinearLayout {
         System.arraycopy(v,0,app.patch.value,baySlot(n,s),INSERT_STRIDE);
         System.arraycopy(v,INSERT_STRIDE,app.patch.value,bayFx(n,s),16);
         System.arraycopy(v,INSERT_STRIDE+16,app.patch.value,reactiveSlot(n,s),4);
+        System.arraycopy(v,INSERT_STRIDE+20,app.patch.value,grainSlot(n,s),GRAIN_STRIDE);
     }
     private void module(int n,int s) {
+        boolean editing=operation==Action.EDIT;
         source=-1;
         if(operation!=Action.EDIT && app.topologyEditable()) {
             if(operation==Action.ROW) {
@@ -130,7 +119,7 @@ final class FizrInsertBay extends LinearLayout {
             app.patchChanged(true);
             if(operation==Action.SWAP) cancelAction();
         }
-        app.baySelect(n,s,-1);
+        app.baySelect(n,s,-1,editing);
     }
     private void jack(int port) {
         if(operation!=Action.EDIT) cancelAction();

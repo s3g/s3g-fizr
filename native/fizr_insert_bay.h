@@ -1,5 +1,6 @@
 #pragma once
 #include "fizr_node_insert.h"
+#include "fizr_live_grains.h"
 #include <vector>
 #include <cstdint>
 
@@ -9,9 +10,10 @@ class BayModule {
 public:
     enum { Echo=5, Comb, ModDelay, FrequencyShift, ReactivePhase };
     float reactivePosition() const { return active_==ReactivePhase ? legacy_.reactivePosition() : 0.f; }
-    void prepare(int rate) {
-        rate_=rate;
-        buffer_.assign(rate+4,0.f);
+    static constexpr int SlotHistorySeconds=2;
+    void prepare(int rate,int seconds=SlotHistorySeconds,uint32_t seed=1) {
+        rate_=rate; seed_=seed;
+        buffer_.assign(rate*seconds+8,0.f); // Leave interpolation guards outside the usable history.
         slew_=1.f-std::exp(-1.f/(.012f*rate));
         fadeStep_=1.f/(.008f*rate);
         reset();
@@ -22,13 +24,16 @@ public:
         if(usesNodeInsert()) legacy_.set(legacySettings_.data(),true,reactive_.data());
         clearHistory();
     }
-    void set(const float* slot,const float* fx,bool immediate,const float* reactive=nullptr) {
+    void set(const float* slot,const float* fx,bool immediate,const float* reactive=nullptr,const float* granular=nullptr) {
         if(reactive) std::copy_n(reactive,4,reactive_.begin());
-        wanted_=slot[1]>.5f ? 0 : std::clamp(int(slot[0]),0,int(ReactivePhase));
+        wanted_=slot[1]>.5f ? 0 : std::clamp(int(slot[0]),0,int(LiveGrains::Weave));
         // Preserve the original slot's processor-specific macros, trim and bypass.
         std::copy_n(slot,NodeInsert::Stride,legacySettings_.begin());
         if(wanted_>=Echo) legacySettings_[0]=wanted_==ReactivePhase?float(NodeInsert::ReactivePhase):0.f;
-        if(wanted_==Echo) {
+        if(wanted_>=LiveGrains::Grains && granular) {
+            nextGrains_=LiveGrains::settings(wanted_,rate_,granular);
+            pending_={0,0,1,nextGrains_.mix,0};
+        } else if(wanted_==Echo) {
             pending_={fx[0]*.001f*rate_,fx[1]*.01f,1.f-.96f*fx[2],fx[3],0};
         } else if(wanted_==Comb) {
             const float period=rate_/std::max(25.f,fx[4]);
@@ -47,7 +52,7 @@ public:
         if(active_==wanted_ && usesNodeInsert()) legacy_.set(legacySettings_.data(),immediate,reactive_.data());
     }
     bool ringing() const { return tail_>0; }
-    float process(float dry) {
+    float process(float dry,bool running=true) {
         if(active_!=wanted_) {
             fade_=std::max(0.f,fade_-fadeStep_);
             if(fade_==0) {
@@ -60,7 +65,10 @@ public:
         for(int i=0;i<5;i++) current_[i]+=(target_[i]-current_[i])*slew_;
         trim_+=(targetTrim_-trim_)*slew_;
         float wet=0;
-        if(active_==FrequencyShift) {
+        if(active_>=LiveGrains::Grains) {
+            wet=grains_.process(dry,buffer_,grainSettings_,running);
+            tail_=grains_.ringing()?1:0;
+        } else if(active_==FrequencyShift) {
             // Quadrature all-pass pair (two-sample sections), one branch delayed one sample.
             const float real=hilbert(dry,real_,{.6923878f,.9360654f,.9882295f,.9987488f});
             const float imag=hilbert(dry,imag_,{.4021921f,.8561711f,.9722910f,.9952885f});
@@ -104,6 +112,10 @@ private:
     }
     void applyControls() {
         target_=pending_; targetTrim_=pendingTrim_;
+        if(wanted_>=LiveGrains::Grains) {
+            grains_.retime(grainSettings_.interval,nextGrains_.interval);
+            grainSettings_=nextGrains_;
+        }
         if(wanted_==FrequencyShift || wanted_==ModDelay) oscillator(nextHz_);
     }
     void oscillator(float hz) {
@@ -119,12 +131,16 @@ private:
         }
     }
     void clearHistory() {
+        grains_.reset(seed_);
         write_=valid_=tail_=parity_=ticks_=0; damp_=sine_=delayed_=0; cosine_=1;
         real_={}; imag_={}; current_=target_; trim_=targetTrim_;
     }
     bool usesNodeInsert() const { return active_<Echo || active_==ReactivePhase; }
     std::array<float,4> reactive_{};
     NodeInsert legacy_;
+    LiveGrains grains_;
+    LiveGrains::Settings grainSettings_{},nextGrains_{};
+    uint32_t seed_=1;
     std::array<float,NodeInsert::Stride> legacySettings_{};
     std::vector<float> buffer_;
     History real_{},imag_{};
@@ -149,7 +165,8 @@ public:
         dcRate_=-std::expm1(-6.2831853f*12.f/rate);
         tripSamples_=std::max(1,rate/25); // 40 ms of overload; brief strikes drain the counter.
         returnStep_=1.f/(.005f*rate);
-        for(auto& row:modules_) for(auto& m:row) m.prepare(rate);
+        uint32_t seed=23;
+        for(auto& row:modules_) for(auto& m:row) { m.prepare(rate,BayModule::SlotHistorySeconds,seed); seed+=3929; }
         reset();
     }
     void reset() {
@@ -161,7 +178,7 @@ public:
         }
     }
     float reactivePosition(int n,int s) const { return modules_[n][s].reactivePosition(); }
-    void set(int node,int slot,const float* p,const float* fx,bool immediate,const float* reactive=nullptr) { modules_[node][slot].set(p,fx,immediate,reactive); }
+    void set(int node,int slot,const float* p,const float* fx,bool immediate,const float* reactive=nullptr,const float* granular=nullptr) { modules_[node][slot].set(p,fx,immediate,reactive,granular); }
     void wire(int jack,int source,float level,bool replace,bool immediate) {
         auto& c=cables_[jack];
         source=std::clamp(source,0,32);
@@ -268,7 +285,7 @@ public:
                     dry+=(c.amount*c.returnMix)*(linked-dry);
                 }
             }
-            if(j<3) { dry=modules_[n][j].process(dry); tail|=modules_[n][j].ringing(); }
+            if(j<3) { dry=modules_[n][j].process(dry,wired); tail|=modules_[n][j].ringing(); }
         }
         if(tail!=tail_[n]) { tails_+=tail?1:-1; tail_[n]=tail; }
         return dry;

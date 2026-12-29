@@ -19,6 +19,18 @@ public final class PatchCheck {
         if(!Arrays.equals(decode(previous).value,p.value)) throw new AssertionError("Existing patchbay project migration");
         p.set(baySlot(7,2),BAY_REACTIVE);p.set(reactiveSlot(7,2)+3,87);
         p.set(BUS_INSERT,BUS_REACTIVE);p.set(REACTIVE_BUS+1,36);
+        String v41=String.join(",",Arrays.copyOf(p.encode().split(","),GRAIN_SLOTS+1));
+        if(!Arrays.equals(p.value,decode(v41).value)) throw new AssertionError("test.41 granular defaults");
+        p.set(baySlot(0,0),BAY_GRAINS); p.set(grainSlot(0,0)+2,-17);
+        p.set(baySlot(7,2),BAY_PULSAR); p.set(grainSlot(7,2)+12,4);
+        int grainSize=grainSlot(0,0), pulseForm=grainSlot(7,2)+9, pulseSize=pulseForm+1;
+        p.set(grainSize,2000); p.set(pulseSize,2000); p.set(pulseForm,-10);
+        float[] granularPatch=new float[COUNT];
+        p.pack(granularPatch);
+        if(granularPatch[grainSize]!=2000 || granularPatch[pulseSize]!=2000 || Math.abs(granularPatch[pulseForm]+.1f)>.00001f)
+            throw new AssertionError("Two-second window settings lost on the way to DSP");
+        p.set(BUS_INSERT,BUS_WEAVE); p.set(WEAVE_RETURN,1425);
+        if(!Arrays.equals(p.value,decode(p.encode()).value)) throw new AssertionError("Granular patch recall");
         FizrState before=p.copy();
         p.structure(2,3,100);
         if(p.value[route(1,3)]==0 || p.value[route(5,7)]!=0 || !Arrays.equals(
@@ -36,13 +48,13 @@ public final class PatchCheck {
         undo.hit(clip, burst, 4095, 4);
         if (!undo.undo(clip, p) || clip.lanes.get(burst).get(4095) != 3)
             throw new AssertionError("Burst target undo");
-        FizrScore score=new FizrScore(); score.scenes[0]=p; score.clips[0]=clip;
+        FizrScore score=new FizrScore(); score.scenes[0]=p; score.clips[0][0]=clip;
         ByteArrayOutputStream bytes=new ByteArrayOutputStream();
         new FizrProject(p,score,0,0,0,0,false,false,false,false).write(bytes);
         FizrProject reopened=FizrProject.read(new ByteArrayInputStream(bytes.toByteArray()));
         if(!Arrays.equals(reopened.patch.value,p.value) || !Arrays.equals(reopened.score.scenes[0].value,p.value))
             throw new AssertionError("Reactive phase controls lost on reload");
-        FizrClip restored=reopened.score.clips[0];
+        FizrClip restored=reopened.score.clips[0][0];
         if(!restored.encode().equals(clip.encode()) || restored.hits()!=4 || restored.controlCount()!=1)
             throw new AssertionError("Clip events lost in project");
         float[] packet=new float[FizrClip.PACKED_SIZE];restored.pack(packet);
@@ -107,6 +119,130 @@ public final class PatchCheck {
         }
     }
 
+    private static void checkInsertRolls(String audioFile) throws IOException {
+        int typesSeen = 0;
+        boolean thirdSlot = false, upward = false, downward = false;
+        FizrInsertRandomizer roller = new FizrInsertRandomizer();
+        try (java.io.PrintWriter audio = new java.io.PrintWriter(audioFile, "UTF-8")) {
+            for (int seed = 0; seed < 256; seed++) {
+                int selected = seed % NODES;
+                FizrState patch = new FizrFactory(seed % FizrFactory.NAMES.length).patch;
+                FizrState original = patch.copy();
+                roller.roll(patch, selected, new Random(seed));
+                int wet = 0, wireCount = 0;
+                boolean[][] reachable = new boolean[NODES][NODES];
+                for (int n = 0; n < NODES; n++) {
+                    int depth = 0, used = 0, incoming = 0;
+                    for (int s = 0; s < 3; s++) {
+                        int slot = baySlot(n,s), type = patch.value[slot];
+                        if (type == 0) continue;
+                        if (s != depth || (used & (1 << type)) != 0 || patch.value[slot+INSERT_BYPASS] != 0
+                                || patch.value[slot+INSERT_TRIM] > 0) throw new AssertionError("Invalid insert chain");
+                        used |= 1 << type;
+                        depth++;
+                    }
+                    typesSeen |= used;
+                    if (depth > 0) wet++;
+                    if (depth == 3) thirdSlot = true;
+                    if (n == selected && depth < 2) throw new AssertionError("Missing selected chain");
+                    for (int j = 0; j < 4; j++) {
+                        int wire = bayWire(n,j), from = patch.value[wire]-1;
+                        if (from < 0) continue;
+                        int src = from/4, tap = from%4;
+                        if (src == n || tap == 0 || patch.value[baySlot(src,tap-1)] == 0 || j >= depth
+                                || patch.value[wire+1] < 16 || patch.value[wire+1] > 34 || patch.value[wire+2] != 0)
+                            throw new AssertionError("Invalid generated cable");
+                        reachable[src][n] = true;
+                        upward |= src > n; downward |= src < n;
+                        wireCount++; incoming++;
+                    }
+                    if (incoming > 1) throw new AssertionError("Too many feeds");
+                }
+                if (wet < 4 || wet > 6 || wireCount < 2 || wireCount > 4) throw new AssertionError("Bay density");
+                for (int k = 0; k < NODES; k++) for (int a = 0; a < NODES; a++) for (int b = 0; b < NODES; b++)
+                    reachable[a][b] |= reachable[a][k] && reachable[k][b];
+                for (int n = 0; n < NODES; n++) if (reachable[n][n]) throw new AssertionError("Insert cycle");
+                for (int id = 0; id < COUNT; id++) {
+                    boolean bay = (id >= INSERT && id < LEGACY_COUNT) || (id >= BAY && id < REACTIVE_BUS) || id >= REACTIVE_SLOTS;
+                    if (!bay && original.value[id] != patch.value[id]) throw new AssertionError("Touched non-insert control");
+                }
+                if (!Arrays.equals(patch.value, decode(patch.encode()).value)) throw new AssertionError("Insert recall");
+                if (seed < 8) {
+                    float[] packed = new float[COUNT];
+                    patch.pack(packed);
+                    for (float v : packed) audio.print(v+" ");
+                    audio.println();
+                }
+                FizrState rerolled = patch.copy();
+                roller.roll(patch, selected, new Random(seed+11));
+                if (!roller.undo(patch) || !Arrays.equals(patch.value, rerolled.value)) throw new AssertionError("Reroll undo");
+                FizrState repeat = original.copy();
+                roller.roll(repeat, selected, new Random(seed));
+                if (!Arrays.equals(repeat.value, patch.value) || roller.undo(patch)) throw new AssertionError("Seed or patch ownership");
+                if (!roller.undo(repeat) || !Arrays.equals(repeat.value, original.value) || roller.canUndo(repeat))
+                    throw new AssertionError("Restore original insert patch");
+            }
+        }
+        if (typesSeen != (1 << BAY_TYPES.length)-2 || !thirdSlot || !upward || !downward)
+            throw new AssertionError("Insert roll diversity");
+        FizrState patch = new FizrState();
+        roller.roll(patch, 3, new Random(42));
+        int slot = baySlot(3,0), type = patch.value[slot];
+        patch.set(slot+INSERT_TRIM, -17); patch.set(OUT, 21);
+        roller.undo(patch);
+        if (patch.value[slot] != type || patch.value[slot+INSERT_TRIM] != -17 || patch.value[OUT] != 21)
+            throw new AssertionError("Undo clobbered subsequent edits");
+    }
+
+    private static void checkWholePatchProfiles(String dump) throws IOException {
+        FizrState current = new FizrFactory(1).patch;
+        current.set(OUT,49); current.set(MUTE+2,1); current.set(SOLO+5,1);
+        String before = current.encode();
+        try (java.io.PrintWriter out = new java.io.PrintWriter(dump,"UTF-8")) {
+            for (int seed=0;seed<128;seed++) {
+                for (FizrPatchProfile profile : FizrPatchProfile.values()) {
+                    boolean low=profile==FizrPatchProfile.LOW, high=profile==FizrPatchProfile.HIGH;
+                    FizrState p=profile.generate(current,new Random(seed));
+                    if (p.value[OUT]!=49 || !Arrays.equals(Arrays.copyOfRange(p.value,MUTE,FILTER),
+                            Arrays.copyOfRange(current.value,MUTE,FILTER)) || !before.equals(current.encode()))
+                        throw new AssertionError("Overwrote monitor settings or input patch");
+                    double hz=(p.value[FAST]==0?.03125:.25)*Math.pow(2,8*p.value[RATE]*.01);
+                    if (!(low ? hz>.05 && hz<.41 : high ? hz>5 && hz<32 : hz>=.5 && hz<4))
+                        throw new AssertionError("Motion rate for "+profile+": "+hz);
+                    int kinds=0, wetRows=0, cables=0;
+                    for (int n=0;n<NODES;n++) {
+                        int cross=0;
+                        for(int source=0;source<NODES;source++) {
+                            int id=route(n,source);
+                            if (p.value[id]!=0 && source!=n) cross++;
+                            if ((p.value[id]==0)!=(p.value[MOTION+id]==0)) throw new AssertionError("Weight on disconnected route");
+                        }
+                        if (p.value[route(n,(n+NODES-1)%NODES)]==0 || p.value[route(n,n)]<=0
+                                || !(low ? cross==1 : high ? cross>=4 && cross<=5 : cross>=2 && cross<=3))
+                            throw new AssertionError("Routing density for "+profile);
+                        kinds |= 1 << p.value[node(n,KIND)];
+                        if (p.value[baySlot(n,0)]!=0) wetRows++;
+                        for (int j=0;j<4;j++) if(p.value[bayWire(n,j)]!=0) cables++;
+                    }
+                    if(Integer.bitCount(kinds)!=8 || !(low ? wetRows<=3 && cables==1 : high ?
+                            wetRows==6 && cables>=3 : wetRows>=4 && wetRows<=5 && cables==2))
+                        throw new AssertionError("Node sounds or insert density for "+profile);
+                    if (!Arrays.equals(p.value,decode(p.encode()).value)
+                            || !Arrays.equals(p.value,profile.generate(current,new Random(seed)).value))
+                        throw new AssertionError("Recall or reproducibility for "+profile);
+                    if(seed<4) {
+                        // Audition the full instrument at its ordinary main level.
+                        p.keepMonitorSettings(new FizrState());
+                        float[] packed=new float[COUNT]; p.pack(packed);
+                        for(float f:packed) out.print(f+" ");
+                        out.println();
+                    }
+                }
+            }
+        }
+        System.out.println("Whole patch profiles · 384 seeded builds, motion ranges, connected routes, monitor settings and recall");
+    }
+
     private static void checkFactory(String dump) throws IOException {
         FizrScore score=new FizrScore();
         score.scenes[1]=new FizrState();
@@ -120,7 +256,7 @@ public final class PatchCheck {
             for(int i=0;i<FizrFactory.NAMES.length;i++) {
                 int slot=FizrFactory.add(score,i,0);
                 if(slot==0 || slot==1 || slot==7) throw new AssertionError("Overwrote occupied or editing slot");
-                FizrState p=score.scenes[slot]; FizrClip c=score.clips[slot];
+                FizrState p=score.scenes[slot]; FizrClip c=score.clips[slot][0];
                 if(!Arrays.equals(p.value,decode(p.encode()).value) || !c.encode().equals(FizrClip.decode(c.encode()).encode())
                         || !c.enabled || c.pointCount()==0) throw new AssertionError("Factory scene recall");
                 float[] patch=new float[COUNT], clip=new float[FizrClip.PACKED_SIZE];
@@ -148,9 +284,31 @@ public final class PatchCheck {
         if(!Arrays.equals(p.value,decode(previous).value)) throw new AssertionError("Previous radio project migration");
     }
 
+    private static void checkFullClip() {
+        FizrClip clip = new FizrClip();
+        int nextControl = 0;
+        for (int i = 0; i < FizrClip.POINTS / 2; i++) {
+            if (nextControl == OUT) nextControl++;
+            clip.record(nextControl++, 1, -1, 0, 1);
+        }
+        String full = clip.encode();
+        clip.record(nextControl, 30, -1, 0, 12);
+        if (!clip.encode().equals(full)) throw new AssertionError("Full clip changed on a new lane");
+        clip.record(0, 0, -1, 1, 2);
+        clip.record(nextControl, 0, -1, 0, 3);
+        clip.record(nextControl, 1, 0, 3, 4);
+        if (clip.pointCount() != FizrClip.POINTS || clip.lanes.get(nextControl).size() != 1
+                || clip.lanes.get(nextControl).get(0) != 3)
+            throw new AssertionError("Full clip lost a recorded endpoint");
+        clip.pack(new float[FizrClip.PACKED_SIZE]);
+    }
+
     public static void main(String[] args) throws IOException {
         if(args.length>0) checkFactory(args[0]);
+        if(args.length>1) checkInsertRolls(args[1]);
+        if(args.length>2) checkWholePatchProfiles(args[2]);
         checkSoundCopy();
+        checkFullClip();
         FizrState held = new FizrState();
         held.set(PUCK_MASK, 75);
         held.set(PUCK_EDGE, 18);
@@ -195,14 +353,14 @@ public final class PatchCheck {
         held.set(node(6,KIND),DAWN); held.set(node(7,KIND),HISS); held.set(nature(7,10),86);
         FizrScore radioScore = new FizrScore();
         radioScore.scenes[0] = held.copy();
-        radioScore.clips[0] = new FizrClip();
-        radioScore.clips[0].record(radio(7,5), 128, -1, 82, 23);
+        radioScore.clips[0][0] = new FizrClip();
+        radioScore.clips[0][0].record(radio(7,5), 128, -1, 82, 23);
         ByteArrayOutputStream radioBytes = new ByteArrayOutputStream();
         new FizrProject(held,radioScore,0,0,0,0,false,false,false,false).write(radioBytes);
         FizrProject restoredRadio = FizrProject.read(new ByteArrayInputStream(radioBytes.toByteArray()));
         if (!restoredRadio.patch.encode().equals(held.encode()) ||
                 !restoredRadio.score.scenes[0].encode().equals(held.encode()) ||
-                restoredRadio.score.clips[0].lanes.get(radio(7,5)).get(128) != 23)
+                restoredRadio.score.clips[0][0].lanes.get(radio(7,5)).get(128) != 23)
             throw new AssertionError("Radio patch, scene and clip round trip");
         checkNetworkTools();
         FizrState patch = new FizrState();
@@ -398,7 +556,15 @@ public final class PatchCheck {
         FizrState last = score.scenes[80];
         last.set(DELAY_SEND + 7, 79);
         last.set(DELAY_MS, 1973);
-        score.clips[80].record(VERB_SEND + 3, 1024, -1, 0, 45);
+        score.clips[80][0].record(VERB_SEND + 3, 1024, -1, 0, 45);
+        for (int i=1; i<FizrScore.CLIPS_PER_SCENE; i++) {
+            FizrClip clip = score.clips[80][i];
+            clip.length = 900+i*100;
+            clip.record(i, 8, -1, 0, 30+i);
+            clip.hit(FizrClip.STRIKE_EVENT, 16, 1<<i, null);
+        }
+        score.clips[80][2].enabled = false;
+        score.selectedClipIndex[80] = 3;
         score.assign(0, 80);
         score.delete(4);
         FizrProject project = new FizrProject(last, score, 80, 0, 0, 0, false, false, false, false);
@@ -407,8 +573,19 @@ public final class PatchCheck {
         FizrProject restored = FizrProject.read(new ByteArrayInputStream(bytes.toByteArray()));
         if (restored.scene != 80 || restored.score.sceneAt[0] != 80 || restored.score.firstEmpty() != 4
                 || restored.score.scenes[80].value[DELAY_SEND + 7] != 79 || restored.patch.value[DELAY_MS] != 1973
-                || !restored.score.clips[80].encode().equals(score.clips[80].encode()))
+                || !restored.score.clips[80][0].encode().equals(score.clips[80][0].encode()))
             throw new AssertionError("Project lost scene, send or clip beyond first page");
+        if (restored.score.selectedClipIndex[80] != 3) throw new AssertionError("Lost clip selection");
+        for (int i=0; i<FizrScore.CLIPS_PER_SCENE; i++)
+            if (!restored.score.clips[80][i].encode().equals(score.clips[80][i].encode()))
+                throw new AssertionError("Lost scene clip " + i);
+        restored.score.copyClips(80, 4);
+        restored.score.selectedClip(4).lanes.clear();
+        if (restored.score.selectedClip(80).controlCount()!=1 || restored.score.selectedClip(80).hits()!=1
+                || restored.score.selectedClipIndex[4]!=3) throw new AssertionError("Shared clip copy");
+        restored.score.delete(80);
+        for (FizrClip clip : restored.score.clips[80])
+            if (clip.pointCount()!=0 || restored.score.selectedClipIndex[80]!=0) throw new AssertionError("Stale clip after delete");
         String oldPatch = String.join(",", Arrays.copyOf(last.encode().split(","), DELAY_SEND + 1));
         String legacy = "4|400|100|" + oldPatch + "~4000,1~T2xk" + "||||||||0,100";
         FizrScore old = FizrScore.decode(legacy);
@@ -432,8 +609,8 @@ public final class PatchCheck {
         if (!score.move(1, 0) || score.sceneAt[0] != 3 || score.fadeAt[0] != 77
                 || score.move(0, -1) || score.move(1, 2) || !score.move(0, 1))
             throw new AssertionError("Reordering must carry the scene and its entry fade together");
-        score.clips[3].length = 800;
-        score.clips[3].record(0, 512, -1, -37, -60);
+        score.clips[3][0].length = 800;
+        score.clips[3][0].record(0, 512, -1, -37, -60);
         score.names[3] = "ø | ~ patch";
         score.scenes[3].set(FILTER, 2);
         score.scenes[3].set(CUTOFF, 38);
@@ -445,13 +622,19 @@ public final class PatchCheck {
         FizrScore library = FizrScore.decode(score.encode());
         library.delete(3);
         if (library.length != 1 || library.sceneAt[0] == 3 || library.scenes[3] != null
-                || !library.clips[3].lanes.isEmpty() || library.names[3] != null)
+                || !library.clips[3][0].lanes.isEmpty() || library.names[3] != null)
             throw new AssertionError("Deleted scene still referenced");
         if (!restored.encode().equals(score.encode()) || restored.firstEmpty() != 1
-                || restored.clips[3].length != 800 || restored.clips[3].lanes.get(0).get(512) != -60
+                || restored.clips[3][0].length != 800 || restored.clips[3][0].lanes.get(0).get(512) != -60
                 || FizrScore.milliseconds(restored.liveFade) != 625) throw new AssertionError("Scene library recall");
-        String previous = score.encode().replaceFirst("4\\|640\\|225\\|", "1|640|").replaceAll("~[^|]*", "");
+        // Build actual older wire formats, independent of the current encoder.
+        String previous = "1|640|" + patch.encode() + "|||" + patch.encode() + "|||||0,225|3,77";
         if (FizrScore.decode(previous).length != score.length) throw new AssertionError("Legacy score migration");
+        String v5 = "5|640|225|1|" + patch.encode() + "~" + score.clips[3][0].encode() + "~VGVzdA|0,77";
+        FizrScore migrated = FizrScore.decode(v5);
+        if (!"Test".equals(migrated.title(0)) || migrated.selectedClipIndex[0] != 0
+                || !migrated.selectedClip(0).encode().equals(score.clips[3][0].encode())
+                || !migrated.clips[0][3].lanes.isEmpty()) throw new AssertionError("Single clip migration");
         float[] audio = new float[FizrScore.PACKED_SIZE];
         restored.pack(audio);
         int second = 2 + 2 + COUNT;
@@ -521,8 +704,8 @@ public final class PatchCheck {
         score.scenes[2] = patch.copy();
         score.assign(0, 2);
         score.rate = 440;
-        score.clips[2].record(3, 300, -1, 0, -17);
-        score.clips[2].length = 1850;
+        score.clips[2][0].record(3, 300, -1, 0, -17);
+        score.clips[2][0].length = 1850;
         score.scenes[2].rotatePan(95);
         FizrProject original = new FizrProject(patch, score, 2, -63, 45, 9, true, false, true, true);
         ByteArrayOutputStream out = new ByteArrayOutputStream();
@@ -535,7 +718,7 @@ public final class PatchCheck {
             throw new AssertionError("Project did not restore performance state");
         }
         String oldPatch = String.join(",", Arrays.copyOf(score.scenes[2].encode().split(","), PAN_END+1));
-        String[] oldScore = {"3", "440", "100", "", "", oldPatch + "~" + score.clips[2].encode(),
+        String[] oldScore = {"3", "440", "100", "", "", oldPatch + "~" + score.clips[2][0].encode(),
                 "", "", "", "", "", "2,100"};
         byte[] payload = (oldPatch + "\n" + String.join("|", oldScore) + "\n2,-63,45,9,1,0,1,1")
                 .getBytes(java.nio.charset.StandardCharsets.UTF_8);
@@ -546,7 +729,7 @@ public final class PatchCheck {
         FizrProject migrated = FizrProject.read(new ByteArrayInputStream(legacy.array()));
         if (migrated.scene != 2 || migrated.score.length != 1 || migrated.patch.value[PAN_ROTATION] != 95 ||
                 migrated.score.scenes[2].value[PAN_ROTATION] != 95 || migrated.score.scenes[2].value[FILTER] != 0 ||
-                !migrated.score.clips[2].encode().equals(score.clips[2].encode()))
+                !migrated.score.clips[2][0].encode().equals(score.clips[2][0].encode()))
             throw new AssertionError("Prior project lost its ring, sequence or clip");
         bytes[50] ^= 1;
         try {

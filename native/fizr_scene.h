@@ -118,6 +118,8 @@ public:
     }
     void restartClip() noexcept { decks_[lead_].setClip(decks_[lead_].slot,true); }
 
+    int playingClipVariant() const noexcept { return decks_[lead_].clipVariant; }
+
     int playingClipSlot() const noexcept {
         const auto& deck = decks_[lead_];
         const auto* clip = clipFor(deck.slot);
@@ -216,7 +218,7 @@ private:
         Engine engine;
         Patch base{};
         unsigned clipVersion = 0;
-        int slot = -1, clipFrame = 0, clipCountdown = 0;
+        int slot = -1, clipVariant = 0, clipFrame = 0, clipCountdown = 0;
         bool needsClipUpdate = false, hadClip = false;
         double power = 0, target = 0, delta = 0;
         int remaining = 0;
@@ -232,6 +234,13 @@ private:
         }
 
         void render(float* stereo, int frames, bool running, WireScope* scope, const ControlClip* clip, int rate, float* nodeSamples) noexcept {
+            // A new performance clip starts at zero on every deck playing its scene.
+            // Edits to the same clip keep their phase and the live engine keeps sounding.
+            int variant = clip ? clip->variant() : 0;
+            if (variant != clipVariant) {
+                setClip(slot, true);
+                clipVariant = variant;
+            }
             const bool useClip = running && clip != nullptr && clip->active();
             if (!useClip) {
                 if (hadClip && running) {

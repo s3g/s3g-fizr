@@ -96,11 +96,13 @@ public final class FizrPanelCheck extends Instrumentation {
             if(app.running) app.toggle();
             app.patch=new FizrState();
             for(int n=0;n<8;n++) for(int s=0;s<3;s++) {
-                app.patch.set(FizrState.baySlot(n,s),5+(n+s)%4);
+                app.patch.set(FizrState.baySlot(n,s),(n+s)%2==0?FizrState.BAY_GRAINS:FizrState.BAY_PULSAR);
                 int wire=FizrState.bayWire(n,s);
                 app.patch.set(wire,1+((n+7)%8)*4+s+1);
                 app.patch.set(wire+1,25);
             }
+            app.patch.set(FizrState.BUS_INSERT,FizrState.BUS_WEAVE);
+            app.patch.set(FizrState.BUS_SEND,32); app.patch.set(FizrState.BUS_RETURN,24);
             app.patch.set(FizrState.OUT,18);
             app.patchChanged(true); app.toggle(); app.strike(false);
         });
@@ -134,7 +136,7 @@ public final class FizrPanelCheck extends Instrumentation {
                 int fxReturn=chosen==1?FizrState.DELAY_RETURN:FizrState.VERB_RETURN;
                 if(chosen>0) p.set(chosen==1?FizrState.DELAY_SEND:FizrState.VERB_SEND,100);
                 FizrScore score=new FizrScore(); score.scenes[0]=p.copy();
-                score.clips[0].record(fxReturn,0,-1,100,100);
+                score.clips[0][0].record(fxReturn,0,-1,100,100);
                 app.loadProject(new FizrProject(p,score,0,0,0,0,false,false,false,false));
             });
             press("▶ RUN"); SystemClock.sleep(350);
@@ -188,9 +190,22 @@ public final class FizrPanelCheck extends Instrumentation {
         return null;
     }
 
+    private static void visibleButtons(View view, StringBuilder list) {
+        if (view.getVisibility() != View.VISIBLE) return;
+        if (view instanceof Button) list.append(((Button)view).getText()).append(" | ");
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup)view;
+            for (int i = 0; i < group.getChildCount(); i++) visibleButtons(group.getChildAt(i), list);
+        }
+    }
+
     private View control(String name) {
         View view = find(panel, name);
-        check(view != null, "Missing " + name);
+        if (view == null) {
+            StringBuilder visible = new StringBuilder();
+            visibleButtons(panel, visible);
+            throw new AssertionError("Missing " + name + ". Visible buttons: " + visible);
+        }
         return view;
     }
 
@@ -494,19 +509,39 @@ public final class FizrPanelCheck extends Instrumentation {
         });
         idle();
     }
+    private void chooseInsert(String name) {
+        if(!app.choosingInsert) press("CHANGE");
+        press("Choose insert "+name);
+    }
+
     private void checkBaySurface() {
-        upperPress("RPHAS"); ui(()->check(control("CENTER").isEnabled() && control("FALL").isEnabled(),"Reactive node insert editor"));
-        upperPress("MDLY"); ui(()->check(control("DEPTH").isEnabled(),"Modulated delay label"));
-        upperPress("FSHFT"); ui(()->check(control("FINE").isEnabled(),"Frequency shifter label"));
-        upperPress("RELAY"); press("SLOT B"); upperPress("ECHO");
-        ui(()->check(control("TIME").isEnabled() && find(upper,"ECHO").isSelected(),"Slot B echo editor"));
+        final int[] before=app.patch.value.clone();
+        upperPress("RND BAY");
+        ui(()->check(app.patch.value[FizrState.baySlot(app.node,0)]!=0 && find(upper,"UNDO RND").isEnabled()
+                && app.baySlot==0 && app.bayJack<0,"Roll did not select the first generated effect"));
+        upperPress("UNDO RND");
+        ui(()->check(java.util.Arrays.equals(before,app.patch.value) && !find(upper,"UNDO RND").isEnabled(),"Roll undo"));
+
+        tapBay(app.node,0,false);
+        ui(()->check(app.choosingInsert && control("Pulsar").isShown(),"Empty slot opens lower chooser"));
+        image("insert-chooser",panel);
+        chooseInsert("Grains"); press("SOURCE");
+        ui(()->check(control("SPRAY").isEnabled() && control("FREEZE").isShown(),"Grains source page"));
+        press("GRAIN"); image("grain-insert",panel);
+        chooseInsert("Pulsar"); press("PATTERN");
+        ui(()->check(control("OMIT").isEnabled() && control("SKEW").isShown(),"Pulsar pattern page"));
+        chooseInsert("Reactive Phase"); ui(()->check(control("CENTER").isEnabled() && control("FALL").isEnabled(),"Reactive node insert editor"));
+        chooseInsert("Mod Delay"); ui(()->check(control("DEPTH").isEnabled(),"Modulated delay label"));
+        chooseInsert("Freq Shift"); ui(()->check(control("FINE").isEnabled(),"Frequency shifter label"));
+        chooseInsert("Relay"); press("SLOT B"); chooseInsert("Echo");
+        ui(()->check(control("TIME").isEnabled() && app.displayedValue(FizrState.baySlot(app.node,app.baySlot))==FizrState.BAY_ECHO,"Slot B echo editor"));
         upperPress("COPY SLOT"); tapBay(4,2,false); upperPress("DONE");
         ui(()->check(app.patch.value[FizrState.baySlot(4,2)]==5,"Copy to different node and slot"));
         upperPress("SWAP"); tapBay(4,0,false);
         ui(()->check(app.patch.value[FizrState.baySlot(4,0)]==5 && app.patch.value[FizrState.baySlot(4,2)]==0,"Swap"));
         upperPress("COPY ROW"); tapBay(5,1,false); upperPress("DONE");
         ui(()->check(app.patch.value[FizrState.baySlot(5,0)]==5,"Copy row"));
-        tapBay(4,0,false); upperPress("COMB");
+        tapBay(4,0,false); chooseInsert("Comb");
         tapBay(2,1,true); tapBay(4,0,true);
         ui(()->check(app.patch.value[FizrState.bayWire(4,0)]==10 && control("CABLE LEVEL").isEnabled(),"Tap-to-patch"));
         press("REPLACE");
@@ -514,17 +549,31 @@ public final class FizrPanelCheck extends Instrumentation {
         press("MODULE"); image("insert-bay",upper); image("node-insert",panel);
         tapBay(4,0,true); press("UNPATCH");
         ui(()->check(app.patch.value[FizrState.bayWire(4,0)]==0,"Unpatch"));
-        tapBay(2,0,false); upperPress("OFF"); press("SLOT B"); upperPress("OFF");
-        tapBay(4,0,false); upperPress("OFF"); tapBay(5,0,false); upperPress("OFF"); tapBay(2,0,false);
+        tapBay(2,0,false); chooseInsert("Off"); press("SLOT B"); chooseInsert("Off");
+        tapBay(4,0,false); chooseInsert("Off"); tapBay(5,0,false); chooseInsert("Off"); tapBay(2,0,false);
     }
 
     private void networkPages() {
         press("MOTION"); press("REACT"); press("EDGE");
         ui(()->check(app.patch.value[FizrState.REACT]==3 && control("RELEASE").isEnabled(),"React page"));
         press("FIELD");
-        press("PATCH"); press("STRUCTURE"); press("HUB"); press("3"); press("APPLY");
+        press("PATCH"); press("ROUTES");
+        String beforeRoll=app.patch.encode();
+        press("RND"); dialogClick("RANDOMIZE PATCH","CANCEL");
+        ui(()->check(beforeRoll.equals(app.patch.encode()),"Opening random profiles edited patch"));
+        for(FizrPatchProfile profile:FizrPatchProfile.values()) {
+            press("RND"); dialogClick("RANDOMIZE PATCH",profile.label);
+            ui(()->check(!beforeRoll.equals(app.patch.encode()) && app.canUndoRandomize(),"Profile selection"));
+            press("UNDO RND");
+            ui(()->check(beforeRoll.equals(app.patch.encode()),"Undo whole instrument"));
+        }
+        press("RND"); dialogClick("RANDOMIZE PATCH","ROUTES + NODES"); press("UNDO RND");
+        press("STRUCTURE"); press("HUB"); press("3"); press("APPLY");
         ui(()->check(app.patch.value[FizrState.route(5,2)]!=0 && control("UNDO").isEnabled(),"Hub action"));
         press("UNDO"); press("RETURN");
+        press("WEAVE");
+        ui(()->check(control("OVERLAP").isEnabled() && control("HOLD").isShown(),"Weave return controls"));
+        image("weave-return",panel);
         press("RPHAS");
         ui(()->check(app.reactiveReturnVisible() && control("RISE").isEnabled() && control("DEPTH").isEnabled(),"Reactive internal return editor"));
         for (String effect : new String[]{"DRY", "WOOL", "RELAY", "PHASE", "THROAT"}) press(effect);
@@ -809,6 +858,7 @@ public final class FizrPanelCheck extends Instrumentation {
 
     private void panels() {
         press("PATCH");
+        press("ROUTES");
         ui(() -> {
             firstRow.set(bounds(control("BRUSH")));
             footer.set(bounds(control("▶ RUN")));
@@ -881,7 +931,7 @@ public final class FizrPanelCheck extends Instrumentation {
         press("NODES");
         ui(() -> sameRow("1"));
         image("node",panel);
-        press("INSERT"); press("3"); upperPress("THRT");
+        press("INSERT"); press("3"); chooseInsert("Throat");
         ui(() -> check(control("VOWEL").isEnabled() && control("SHIFT") instanceof SeekBar, "Throat editing"));
         ui(() -> {
             View trim = control("TRIM");
@@ -891,11 +941,11 @@ public final class FizrPanelCheck extends Instrumentation {
         image("node-insert",panel);
         press("BYPASS");
         press("4");
-        ui(() -> check(find(upper,"OFF").isSelected() && !control("BYPASS").isEnabled(), "Insert editor followed node"));
+        ui(() -> check(app.displayedValue(FizrState.baySlot(app.node,app.baySlot))==0 && !control("BYPASS").isEnabled(), "Insert editor followed node"));
         press("3");
-        ui(() -> check(find(upper,"THRT").isSelected() && app.patch.value[FizrState.insert(2,FizrState.INSERT_BYPASS)] == 1,
+        ui(() -> check(app.displayedValue(FizrState.baySlot(app.node,app.baySlot))==FizrState.BAY_THROAT && app.patch.value[FizrState.insert(2,FizrState.INSERT_BYPASS)] == 1,
                 "Insert or bypass lost when returning to node"));
-        press("BYPASS"); upperPress("OFF");
+        press("BYPASS"); chooseInsert("Off");
         checkBaySurface(); press("SOUND"); press("EDIT N"+(app.node+1));
         ui(() -> {
             app.edit(FizrState.node(app.node,FizrState.LEVEL),19,true);
@@ -1102,12 +1152,22 @@ public final class FizrPanelCheck extends Instrumentation {
             app.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BUTTON_B));
             check(!app.sequenceEditorOpen(), "B did not close upper editor");
         });
-        press("CONTROL CLIP"); image("clips",panel); press("BACK");
+        press("CONTROL CLIP"); press("CLIP 4");
+        ui(() -> {
+            check(app.score.selectedClipIndex[app.sceneSlot]==3 && app.selectedClip().controlCount()==0,"Clip 4 selection");
+            check(containsTitle(panel, String.format(java.util.Locale.US,"SC %02d · 0 PARAMS",app.sceneSlot+1)), "Empty clip parameter count");
+        });
+        press("CLIP 1"); image("clips",panel); press("BACK");
         press("MIX"); press("CONTROL CLIP");
         ui(() -> check(app.mixerOpen && app.controlClipPage && control("MIX").isSelected(), "Clip controls replaced Mix"));
         press("RECORD"); press("BACK TO CLIP");
         ui(() -> check(app.mixerOpen && app.controlClipPage && app.recordClipSlot == app.sceneSlot, "Recording lost upper mixer"));
         recordMixerFaders();
+        ui(() -> {
+            int count=app.selectedClip().controlCount();
+            check(count>0 && containsTitle(panel, String.format(java.util.Locale.US,"SC %02d · %d PARAMS",app.sceneSlot+1,count)),"Recording parameter count");
+            check(!control("CLIP 4").isEnabled(),"Clip target moved during recording");
+        });
         image("mix-clip-upper",upper); image("mix-clip-lower",panel);
         press("STOP REC");
         ui(() -> check(app.mixerOpen && app.recordClipSlot < 0, "Stopping the clip hid the upper mixer"));
@@ -1128,7 +1188,7 @@ public final class FizrPanelCheck extends Instrumentation {
             rail.onKeyDown(KeyEvent.KEYCODE_DPAD_RIGHT,new KeyEvent(KeyEvent.ACTION_DOWN,KeyEvent.KEYCODE_DPAD_RIGHT));
             check(app.selectedClip().lanes.containsKey(FizrState.nature(7,10)),"Upper radio slider missing from recording");
         });
-        upperPress("BACK"); press("INSERT"); upperPress("THRT");
+        upperPress("BACK"); press("INSERT"); chooseInsert("Throat");
         ui(() -> app.edit(FizrState.insertMacro(7,4,1), 83,true));
         ui(() -> check(app.selectedClip().lanes.containsKey(FizrState.insertMacro(7,4,1)), "Node 8 vowel recording"));
         press("SOUND"); press("FX"); press("DELAY");

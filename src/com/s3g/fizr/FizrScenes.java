@@ -134,7 +134,7 @@ final class FizrScenes {
             dialog.dismiss();
             FizrDialog confirm = new FizrDialog(app, "DELETE SCENE");
             confirm.body.addView(
-                label(app, "Remove " + app.score.title(slot) + ", its clip and its sequence steps?", TEXT, 14));
+                label(app, "Remove " + app.score.title(slot) + ", its four clips and its sequence steps?", TEXT, 14));
             confirm.actionButton("CANCEL", false, () -> {
                 confirm.dismiss();
                 manage(app, slot);

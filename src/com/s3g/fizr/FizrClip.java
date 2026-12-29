@@ -41,13 +41,31 @@ final class FizrClip {
     }
 
     void record(int param, int tick, int previousTick, int previous, int value, LaneBackup backup) {
-        TreeMap<Integer, Integer> lane = lanes.get(param);
-        if (backup != null) backup.remember(param, lane);
-        if (previousTick < 0 || lane == null) {
-            lane = new TreeMap<>();
+        TreeMap<Integer, Integer> original = lanes.get(param);
+        // Each continuous lane keeps its endpoints. At capacity, a new lane can
+        // require more endpoints than thinning can ever recover.
+        if ((original == null || original.size() < 2) && pointCount() > POINTS - 3) {
+            TreeMap<Integer, Integer> trial = original == null ? new TreeMap<>() : new TreeMap<>(original);
+            writePoint(trial, tick, previousTick, previous, value);
+            int minimum = Math.min(2, trial.size());
+            for (Map.Entry<Integer, TreeMap<Integer, Integer>> entry : lanes.entrySet()) {
+                if (entry.getKey() == param) continue;
+                int size = entry.getValue().size();
+                minimum += event(entry.getKey()) ? size : Math.min(2, size);
+            }
+            if (minimum > POINTS) return;
+        }
+        if (backup != null) backup.remember(param, original);
+        TreeMap<Integer, Integer> lane = lanes.computeIfAbsent(param, ignored -> new TreeMap<>());
+        writePoint(lane, tick, previousTick, previous, value);
+        while (pointCount() > POINTS) thin(param, tick, backup);
+    }
+
+    private static void writePoint(TreeMap<Integer, Integer> lane, int tick, int previousTick, int previous, int value) {
+        if (previousTick < 0 || lane.isEmpty()) {
+            lane.clear();
             lane.put(0, previous);
             if (tick > 0) lane.put(tick - 1, previous);
-            lanes.put(param, lane);
         } else if (tick > previousTick) {
             lane.subMap(previousTick, false, tick, true).clear();
         } else if (tick < previousTick) {
@@ -55,7 +73,6 @@ final class FizrClip {
             lane.headMap(tick, true).clear();
         }
         lane.put(tick, value);
-        while (pointCount() > POINTS) thin(param, tick, backup);
     }
 
     int pointCount() {

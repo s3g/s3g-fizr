@@ -14,9 +14,10 @@ using ClipPacket = std::array<float, ClipPacketSize>;
 static_assert(Parameters<StrikeEvent);
 class ControlClip {
 public:
-    void load(const ClipPacket& packet, unsigned version) {
+    void load(const ClipPacket& packet, unsigned version, int variant=0) {
         durationMs_ = static_cast<int>(packet[0]);
         version_ = version;
+        variant_ = variant;
         lanes_.clear();
         int previous = -1;
         const int count = static_cast<int>(packet[1]);
@@ -51,6 +52,7 @@ public:
     }
 
     bool active() const noexcept { return !lanes_.empty() || !events_.empty(); }
+    int variant() const noexcept { return variant_; }
     unsigned version() const noexcept { return version_; }
 
     int frames(int rate) const noexcept {
@@ -81,6 +83,11 @@ public:
 
 private:
     static bool discrete(int param) noexcept {
+        if (param >= WeaveReturn) return param==WeaveReturn+1 || param==WeaveReturn+4;
+        if (param >= GrainSlots) {
+            int field=(param-GrainSlots)%GrainStride;
+            return field==6 || field==7 || field==12 || field==14;
+        }
         if (param >= ReactiveBus) return false;
         if (param >= BayWires) return (param-BayWires)%3!=1;
         if (param >= BayFx) return false;
@@ -112,6 +119,7 @@ private:
     std::vector<Point> points_;
     std::vector<Lane> lanes_;
     int durationMs_ = 4000;
+    int variant_ = 0;
     unsigned version_ = 0;
 };
 
@@ -123,13 +131,13 @@ class ClipLibrary {
 public:
     void clear() { library_.clear(); }
 
-    void edit(int slot, const ClipPacket& data) {
-        if (data[1] == 0 && data[0] == 4000) {
+    void edit(int slot, const ClipPacket& data, int variant=0) {
+        if (variant == 0 && data[1] == 0 && data[0] == 4000) {
             library_.erase(slot);
             return;
         }
         auto clip = std::make_shared<ControlClip>();
-        clip->load(data, ++version_);
+        clip->load(data, ++version_, variant);
         library_[slot] = std::move(clip);
     }
 

@@ -28,7 +28,7 @@
         <h1>Projects and performances</h1>
         <p class="lead">Save the working patch, scenes, sequence, and clips as a portable project. Capture the final mix or both displays and copy the takes to a computer.</p>
 
-        <p>Projects store the working patch, named scenes, their sequence and control clips together in a <code>.fizr</code> file. Scene pages grow as you save. A project file can contain up to 16 MiB of patch and clip data. FIZR opens earlier project files. Projects saved with the new send effects require test.8 or later. Earlier projects retain their scene and Control Clip assignments when opened in this build. For an individual scene, use <strong>SCENES → LIBRARY</strong>.</p>
+        <p>Projects store the working patch, named scenes, their sequence and control clips together in a <code>.fizr</code> file. Scene pages grow as you save. A project file can contain up to 16 MiB of patch and clip data. When you open a project from a single-clip build, each scene’s original recording appears in Clip 1. For an individual scene, use <strong>SCENES → LIBRARY</strong>.</p>
         <figure class="screen screen-narrow">
           <a class="figure-link" href="images/setup.webp"><img src="images/setup.webp" width="1240" height="1080" alt="Lower Setup page with Files, Settings, Output and Record." loading="lazy" decoding="async"></a>
           <figcaption>From Setup, choose Files to work with a project or Record to capture a performance.</figcaption>
@@ -48,7 +48,7 @@
 
         <h2 id="save">Save and reopen a project</h2>
         <p><strong>LOAD PROJECT</strong> lists the <code>.fizr</code> projects in the linked folder. Find these controls under <strong>SETUP → FILES</strong>. The <strong>CURRENT</strong> line shows the file you opened or last saved.</p>
-        <p>Projects exported from 0.6.0-test.9 require that build or later. Earlier projects open with all eight inserts off.</p>
+        <p>Use FIZR 0.6.0 or later on both devices when exchanging projects that use four Control Clips per scene.</p>
         <p><strong>SAVE CURRENT</strong> updates that file. On the first save, it asks for a name. <strong>SAVE AS</strong> creates a separate named copy and makes it the current project.</p>
         <p>Keep the project file when moving between devices or changing APK signing keys. It contains the working patch, all scenes, the sequence, control clips, pan, and patch editing settings. Copy a <code>.fizr</code> file into <code>Projects</code> on the other device to open it there.</p>
 
@@ -68,7 +68,7 @@
 
         <h2 id="web-transfer">Web transfer</h2>
         <p>For Wi-Fi, choose <strong>Setup → Files → Wi-Fi share</strong>. Open the displayed address on the same Wi-Fi network and enter the pairing code.</p>
-        <p>For USB, link the app folder under <strong>Setup → Files → App folder</strong> and select <strong>USB Finder</strong>. Connect the THOR by USB, enable USB debugging and approve your Mac. With Android SDK Platform-Tools installed, double-click <code>scripts/Mount FIZR.command</code> from the FIZR repository. Finder opens <code>~/Volumes/s3g FIZR</code>. Copy files and folders there, then eject the volume before stopping the share.</p>
+        <p>For USB, link the app folder under <strong>Setup → Files → App folder</strong> and select <strong>USB Finder</strong>. Connect the THOR by USB, enable USB debugging and approve your Mac. With Android SDK Platform-Tools installed, double-click <code>Mount-FIZR.command</code> from the <a href="https://github.com/s3g/s3g-fizr/releases/latest">release downloads</a>. Finder opens <code>~/Volumes/s3g FIZR</code>. Copy files and folders there, then eject the volume before stopping the share.</p>
         <p>Enter the eight-digit pairing code shown on the Thor. Use <strong>Download</strong> next to a project or recording. Finished takes on the device are available even before you link a folder.</p>
         <p>Link a folder with <strong>APP FOLDER</strong> to receive files. In the browser, choose one or more files and press <strong>Send</strong>. Projects go to <code>Projects</code> and recordings go to <code>Recordings</code>. A matching filename gets a numbered copy. On the Thor, use <strong>OPEN</strong> to load an uploaded project.</p>
         <p><strong>DONE</strong> closes the pairing dialog so you can keep playing. Sharing ends when you press <strong>STOP SHARING</strong> or leave FIZR. Wi-Fi transfer uses local HTTP, so use it on a network you trust.</p>

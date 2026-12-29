@@ -1,6 +1,6 @@
 # Build and test s3g FIZR
 
-[README](../README.md) · [Shared Thor GUI style guide](https://github.com/s3g/s3g-rout/blob/main/THOR_GUI_STYLE.md)
+[README](../README.md)
 
 ## Prerequisites
 
@@ -33,6 +33,10 @@ adb install -r build/s3g-fizr.apk
 The build script generates a local signing key in `.debug/` on the first build.
 Keep it private and retain it to update APKs signed with it. Save your projects
 to Documents before switching to an APK signed with a different key.
+
+## Official release build
+
+Maintainers run `./scripts/build-apk.sh --release` with `FIZR_RELEASE_KEYSTORE` pointing to the private keystore and `FIZR_RELEASE_KEY_PASSWORD` in the environment. The script uses the `fizr-release` alias, verifies the official certificate and writes the signed, versioned APK to `build/`. For personal builds use the default command above.
 
 ## Check the panels on Thor
 
