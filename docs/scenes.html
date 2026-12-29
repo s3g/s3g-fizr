@@ -77,9 +77,9 @@
         <h2 id="control-clips">Control clips</h2>
         <figure class="screen">
           <a class="figure-link" href="images/clips.webp">
-            <img src="images/clips.webp" width="1240" height="1080" alt="Control Clip with four slot selectors, the automated parameter count, clip length and recording controls." loading="lazy" decoding="async">
+            <img src="images/clips.webp" width="1240" height="1080" alt="Clip 2 selected among four slots. The header shows 2 PARAMS and the readout shows two recorded hits." loading="lazy" decoding="async">
           </a>
-          <figcaption>Set the loop length here. Record returns you to the editor so you can play the controls.</figcaption>
+          <figcaption>Clip 2 plays back two mixer faders. The strike and fracture are counted separately under HITS. Choose Clip 1, 3 or 4 to switch takes on the same scene. Each slot remembers its own length.</figcaption>
         </figure>
         <ol>
           <li>Save or recall a scene under <strong>SCENES → LIVE</strong>. Choose <strong>CONTROL CLIP</strong> at the right of the footer. Clip controls open on the lower screen. The upper mixer, pan ring, or other surface stays in place. The footer now reads <strong>BACK</strong>. Choose <strong>CLIP 1–4</strong> in the header. Each scene remembers its selected clip, and each clip has its own length, automation and recorded hits. Older projects and factory scenes open with their original recording in Clip 1.</li>
@@ -88,12 +88,16 @@
           <li>The header’s <strong>PARAMS</strong> count shows how many distinct controls the selected clip automates, including during recording and playback. Multiple moves on one fader count once. Timed strikes and relay triggers have a separate <strong>HITS</strong> count below.</li>
           <li>Use <strong>BACK TO CLIP</strong> to check the playhead and <strong>EDIT CONTROLS</strong> to return to the editor. In a node’s sound editor, Control Clip opens on the lower screen so you can keep adjusting the engine above. Tap <strong>STOP REC</strong> in the Patch, Nodes, Motion, Mix or FX editor header, or on the clip page, to save the automation. <strong>REWIND</strong> returns a playing clip to its start.</li>
         </ol>
-        <figure class="screen">
-          <a class="figure-link" href="images/mixer-clip.webp">
-            <img src="images/mixer-clip.webp" width="3160" height="1080" alt="Thor’s upper eight-node mixer alongside the lower Control Clip page, with a node level recorded in the scene clip." loading="lazy" decoding="async">
-          </a>
-          <figcaption>Open MIX, then CONTROL CLIP. Once recording, BACK TO CLIP lets you check the take while you continue moving the upper faders. Move two or more node faders together to record their levels on separate automation lanes.</figcaption>
-        </figure>
+        <div class="screen-pair">
+          <figure class="screen">
+            <a class="figure-link" href="images/mixer-clip.webp"><img src="images/mixer-clip.webp" width="1920" height="1080" alt="Upper mixer with node 1 and node 3 faders at different levels during a take." loading="lazy" decoding="async"></a>
+            <figcaption>Upper screen. Move two node faders together to record both. The MAIN fader sets your listening level.</figcaption>
+          </figure>
+          <figure class="screen">
+            <a class="figure-link" href="images/clip-recording.webp"><img src="images/clip-recording.webp" width="1240" height="1080" alt="Lower screen recording Clip 2 with STOP REC active and the four slot selectors dimmed." loading="lazy" decoding="async"></a>
+            <figcaption>Lower screen. BACK TO CLIP shows the take while the mixer stays playable. Tap STOP REC to finish and enable the four slot buttons again.</figcaption>
+          </figure>
+        </div>
         <p>While recording, use <strong>STRIKE</strong> or <strong>FRACTURE</strong> to add a timed event alongside the control movements. Each press records its position and target nodes. Undo Gesture removes the whole press. Insert parameters, bypass and cable levels can also be recorded. Cable endpoints and copy or swap operations are edited with recording stopped. Save the project to keep the events with the scene. The <a href="nodes.html#fracture-relay">Fracture Relay</a> records the nodes you touch, fragment lengths, holds and response or travel changes. Fingers already down when you start recording are captured at tick zero. A recorded hold keeps the relay hopping for the length of the gesture. Playback follows the current wiring, so repatching can change the loop. Older clips still play their recorded fracture pucks and Burst hits.</p>
         <p>A new gesture replaces that control’s previous movement. <strong>UNDO GESTURE</strong>
         reverses the latest gesture during recording. In matrix focus, <kbd>Select</kbd> also

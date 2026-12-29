@@ -328,6 +328,19 @@ public final class FizrPanelCheck extends Instrumentation {
             mixerTouch(down,MotionEvent.ACTION_MOVE,0,7,780,200,1,400,365);
             check(app.patch.value[FizrState.RELAY_HOLD]==0 && app.patch.value[FizrState.RELAY_HOLD+5]==1,"Swept trace ownership");
         });
+        ui(() -> {
+            // Re-enter upper-screen focus while two traces are held. The canvas
+            // supplies its own feedback; the Android focus tint would cover it.
+            if (app.matrixFocus) app.toggleMatrixFocus();
+            app.toggleMatrixFocus();
+            check(app.matrixFocus, "Relay did not gain upper-screen focus");
+            Bitmap frame = bitmap(upper);
+            try {
+                check(frame.getPixel(4, 4) == FizrStyle.BACK, "Focus tint obscures Fracture Relay");
+            } finally {
+                frame.recycle();
+            }
+        });
         image("fracture-relay",upper);
         ui(() -> {
             mixerTouch(down,MotionEvent.ACTION_POINTER_UP,1,7,780,200,1,400,365);
@@ -1157,20 +1170,23 @@ public final class FizrPanelCheck extends Instrumentation {
             check(app.score.selectedClipIndex[app.sceneSlot]==3 && app.selectedClip().controlCount()==0,"Clip 4 selection");
             check(containsTitle(panel, String.format(java.util.Locale.US,"SC %02d · 0 PARAMS",app.sceneSlot+1)), "Empty clip parameter count");
         });
-        press("CLIP 1"); image("clips",panel); press("BACK");
+        press("CLIP 2"); press("BACK");
         press("MIX"); press("CONTROL CLIP");
         ui(() -> check(app.mixerOpen && app.controlClipPage && control("MIX").isSelected(), "Clip controls replaced Mix"));
         press("RECORD"); press("BACK TO CLIP");
         ui(() -> check(app.mixerOpen && app.controlClipPage && app.recordClipSlot == app.sceneSlot, "Recording lost upper mixer"));
         recordMixerFaders();
+        press("STRIKE"); press("FRACTURE");
         ui(() -> {
             int count=app.selectedClip().controlCount();
-            check(count>0 && containsTitle(panel, String.format(java.util.Locale.US,"SC %02d · %d PARAMS",app.sceneSlot+1,count)),"Recording parameter count");
+            check(count==2 && app.selectedClip().hits()==2 && containsTitle(panel, String.format(java.util.Locale.US,"SC %02d · %d PARAMS",app.sceneSlot+1,count)),"Recording parameter count");
             check(!control("CLIP 4").isEnabled(),"Clip target moved during recording");
         });
         image("mix-clip-upper",upper); image("mix-clip-lower",panel);
         press("STOP REC");
         ui(() -> check(app.mixerOpen && app.recordClipSlot < 0, "Stopping the clip hid the upper mixer"));
+        ui(() -> check(control("CLIP 2").isSelected() && control("CLIP 4").isEnabled(), "Saved Clip 2 selection"));
+        image("clips",panel);
         press("BACK");
         press("FX"); press("CONTROL CLIP"); press("RECORD");
         ui(() -> { check(app.recordClipSlot == app.sceneSlot,"FX record did not return to editor");
