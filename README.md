@@ -8,6 +8,8 @@ performance as stereo WAV or video.
 [Illustrated manual](https://s3g.github.io/s3g-fizr/) ·
 [Manual source](docs/index.html)
 
+Download the APK and optionally donate to support the project on [itch.io](https://s3g-dsp.itch.io/s3g-fizr).
+
 ![s3g FIZR on the AYN Thor, with animated feedback wires beside the XY brush.](docs/images/wires.webp)
 
 ## Install
