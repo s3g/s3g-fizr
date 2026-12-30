@@ -1,0 +1,17 @@
+cff-version: 1.2.0
+message: "If this software supports your project, publication, research, workshop, or teaching material, citation or attribution is appreciated."
+title: "s3g FIZR"
+authors:
+  - family-names: "Greenlee"
+    given-names: "Shawn"
+version: "0.6.0"
+date-released: 2026-12-29
+repository-code: "https://github.com/s3g/s3g-fizr"
+url: "https://s3g.github.io/s3g-fizr/"
+license: "BSD-3-Clause"
+keywords:
+  - "music software"
+  - "feedback synthesis"
+  - "matrix mixer"
+  - "electronic musical instruments"
+  - "AYN Thor"

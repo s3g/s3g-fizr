@@ -39,4 +39,4 @@ See [Web transfer](docs/projects.html#web-transfer).
 
 ## License
 
-[BSD 3-Clause](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)
+[BSD 3-Clause](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [Citation](CITATION.cff)
