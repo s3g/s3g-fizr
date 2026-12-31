@@ -13,6 +13,7 @@
 #include <fstream>
 #include <iostream>
 #include <stdexcept>
+#include <string>
 #include <vector>
 #ifdef __APPLE__
 #import <AppKit/AppKit.h>
@@ -773,12 +774,15 @@ static void clapHost(const fs::path &binary, void *parent, const std::vector<cha
     auto *ports = static_cast<const clap_plugin_audio_ports_t *>(p->get_extension(p, CLAP_EXT_AUDIO_PORTS));
     check(ports && !ports->count(p, true) && ports->count(p, false) == 11, "CLAP output count");
     clap_audio_port_info_t port{};
+    constexpr const char *auxNames[] = {"Node 1", "Node 2", "Node 3", "Node 4",
+                                        "Node 5", "Node 6", "Node 7", "Node 8",
+                                        "Delay Return", "Reverb Return"};
     for (unsigned i = 0; i < 11; ++i) {
         check(ports->get(p, i, false, &port) && port.id == i &&
               port.channel_count == (i && i<=8 ? 1u : 2u) && bool(port.flags & CLAP_AUDIO_PORT_IS_MAIN) == !i &&
               !std::strcmp(port.port_type, i && i<=8 ? CLAP_PORT_MONO : CLAP_PORT_STEREO) &&
               (port.flags & CLAP_AUDIO_PORT_SUPPORTS_64BITS) &&
-              (!i || (i>8 ? port.name == std::string(i==9 ? "Delay Return" : "Reverb Return") : port.name == std::string("Node ") + std::to_string(i))), "CLAP node port");
+              (!i || !std::strcmp(port.name, auxNames[i - 1])), "CLAP node port");
     }
     check(!ports->get(p, 11, false, &port) && !ports->get(p, 0, true, &port), "Extra CLAP port");
     auto *ui = static_cast<const clap_plugin_gui_t *>(p->get_extension(p, CLAP_EXT_GUI));
