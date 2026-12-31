@@ -295,7 +295,9 @@ public:
 
     bool pendingAudio() const noexcept { return runGain_ >= .000025f || sendFx_.ringing() || bay_.ringing(); }
 
-    void render(float* output, int frames, bool running, WireScope* scope = nullptr, float* nodeSamples = nullptr) noexcept {
+    void render(float* output, int frames, bool running, WireScope* scope = nullptr, float* nodeSamples = nullptr,
+                float* returns = nullptr) noexcept {
+        if (returns) std::fill_n(returns, 4 * frames, 0.f);
         if (!running) { cancelBursts(); cancelRelay(); if(bayRunning_) bay_.startPause(); }
         if (!running && bayRunning_) {
             for (int n=0; n<Nodes; ++n) heldMonitor_[n] = next_[n] * voices_[n].level * .48f;
@@ -401,7 +403,10 @@ public:
             }
             if (processSends) {
                 const float dryL = left, dryR = right;
-                sendFx_.process(dl * runGain_, dr * runGain_, vl * runGain_, vr * runGain_, left, right);
+                sendFx_.process(dl * runGain_, dr * runGain_, vl * runGain_, vr * runGain_, left, right,
+                                returns ? returns + frame * 4 : nullptr);
+                if (returns && wetOpening < 1.f)
+                    for (int c=0;c<4;++c) returns[frame*4+c] *= wetOpening;
                 // Close the shared returns only when every node closes together. Keep their tails running.
                 if (wetOpening < 1.f) {
                     left = dryL + (left - dryL) * wetOpening;

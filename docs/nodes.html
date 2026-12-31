@@ -15,7 +15,7 @@
       <nav class="top-nav" aria-label="Manual chapters">
         <a href="index.html">Start</a>
         <a href="interface.html">Interface</a>
-        <a href="plugin.html">Plug-in</a>
+        <a href="plugin.html">Plugin</a>
         <a href="matrix.html">Matrix</a>
         <a href="nodes.html" aria-current="page">Nodes</a>
         <a href="mix.html">Mix</a>
@@ -151,7 +151,7 @@
         <p>Scenes and projects save all 24 slots and the cables. <a href="scenes.html#control-clips">Control Clips</a> record insert controls and cable levels. Earlier inserts and their automation open in slot A. The older Node Memory page is retired; saved CUT ARMED events are silent. Fracture Relay still captures live fragments.</p>
 
         <h2 id="fracture-relay"><span id="fracture-pucks"></span>Play the Fracture Relay</h2>
-        <p>Tap <strong>RELAY</strong> in the surface row, or hold the footer’s <strong>FRACTURE</strong> button. Each horizontal trace plays one node. Let the patch sound briefly so CATCH and FOLD have audio to draw from. Where you touch sets its fragment length, from 8 ms on the left to 240 ms on the right. A quick tap plays a complete interruption. Hold a trace to sustain it, or sweep across rows for a phrase. On Thor, several fingers can hold separate nodes. In the plug-in, <kbd>Shift</kbd>-click a trace to latch it, then play another with the mouse. Shift-click it again to release it. Closing the editor keeps latched nodes active. The footer’s Pause clears them.</p>
+        <p>Tap <strong>RELAY</strong> in the surface row, or hold the footer’s <strong>FRACTURE</strong> button. Each horizontal trace plays one node. Let the patch sound briefly so CATCH and FOLD have audio to draw from. Where you touch sets its fragment length, from 8 ms on the left to 240 ms on the right. A quick tap plays a complete interruption. Hold a trace to sustain it, or sweep across rows for a phrase. On Thor, several fingers can hold separate nodes. In the plugin, <kbd>Shift</kbd>-click a trace to latch it, then play another with the mouse. Shift-click it again to release it. Closing the editor keeps latched nodes active. The footer’s Pause clears them.</p>
         <table><thead><tr><th>Node response</th><th>What you hear</th></tr></thead><tbody>
           <tr><th scope="row">GAP</th><td>Silences this node for the selected duration.</td></tr>
           <tr><th scope="row">CATCH</th><td>Loops the node’s recent audio forward for about two passes. Hold to keep repeating it.</td></tr>
@@ -165,7 +165,7 @@
         <p>Try wiring 1 → 3 → 6. Set their responses to GAP, CATCH and FOLD, choose two hops at 60 ms, then tap node 1. The gap travels as a trigger. Node 3 repeats its own audio and node 6 reverses its own audio. Now hold node 1 to hear the phrase repeat. Add a wire from 6 back to 3 and the held relay can cycle between 3 and 6. Each processed signal also feeds its usual matrix wires and internal FX send, even when its stereo strip is muted. Save the scene to keep response and travel settings. Use a <a href="scenes.html#control-clips">Control Clip</a> to record your performance.</p>
 
         <h2 id="excitation">Strike and Fracture</h2>
-        <p>In the plug-in, <a href="plugin.html#play">MIDI notes 36–43</a> strike nodes 1–8 directly. The node under the mouse can be different from the one you trigger by MIDI.</p>
+        <p>In the plugin, <a href="plugin.html#play">MIDI notes 36–43</a> strike nodes 1–8 directly. The node under the mouse can be different from the one you trigger by MIDI.</p>
         <p><strong>STRIKE</strong> or <kbd>L1</kbd> sends a short burst into the selected node. <strong>FRACTURE</strong> or <kbd>R1</kbd> gives it a stronger hit and triggers a material crack on Fissure. Use a strike to start a quiet loop or to accent one that is already moving.</p>
         <nav class="chapter-nav" aria-label="Adjacent chapters">
           <a href="matrix.html" rel="prev">← Matrix</a>

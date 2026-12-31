@@ -44,9 +44,289 @@ static const clap_host_t host = {CLAP_VERSION,
                                  [](const clap_host_t *) {},
                                  [](const clap_host_t *) {}};
 
+// Exercise sparse/mixed-precision layouts, sample-offset events and the high-rate converter.
+static void nodeOutputTest() {
+    constexpr int frames = 521;
+    auto plugin = std::make_unique<Instrument>(&host);
+    auto patch = starterProject();
+    patch->active = -1;
+    for (int i = 0; i < Nodes; ++i) {
+        patch->working[NodeOffset + i * NodeStride + 1] = .75f;
+        patch->working[Mute + i] = patch->working[Solo + i] = 0;
+    }
+    check(plugin->load(encodeProject(*patch)), "Output fixture load");
+    check(!plugin->nodeOutputs, "Nodes enabled by default");
+    const auto portable = plugin->portableProject();
+    const auto old = plugin->save();
+    plugin->nodeOutputs = true;
+    plugin->routeFadeMs = 427;
+    const auto routed = plugin->save();
+    check(plugin->portableProject() == portable, "Output selection leaked into Thor project");
+    check(plugin->load(old) && !plugin->nodeOutputs && plugin->routeFadeMs == 80, "Legacy output mode");
+    check(plugin->load(routed) && plugin->nodeOutputs && plugin->routeFadeMs == 427 &&
+          plugin->save() == routed, "DAW routing recall");
+    auto corrupt = routed;
+    corrupt.back() = 2;
+    check(!plugin->load(corrupt) && plugin->save() == routed, "Invalid routing changed session");
+    check(plugin->load(portable) && plugin->nodeOutputs, "Thor import changed routing");
+    check(plugin->activate(192000), "High-rate activation");
+    float l[frames]{}, r[frames]{};
+    float *main[] = {l, r};
+    clap_audio_buffer_t buses[Nodes + 1]{};
+    buses[0].data32 = main;
+    buses[0].channel_count = 2;
+    double feeds[Nodes][frames]{};
+    double *channels[Nodes];
+    for (int i = 0; i < Nodes; ++i) {
+        channels[i] = feeds[i];
+        buses[1+i].channel_count = 1;
+        buses[1+i].data64 = &channels[i];
+    }
+    clap_event_note_t hit{};
+    hit.header = {sizeof(hit), 137, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_NOTE_ON, 0};
+    hit.key = 43;
+    hit.velocity = 1;
+    clap_input_events_t events{&hit,
+        [](const clap_input_events_t *) -> uint32_t { return 1; },
+        [](const clap_input_events_t *in, uint32_t) { return static_cast<const clap_event_header_t *>(in->ctx); }};
+    clap_event_transport_t transport{};
+    transport.flags = CLAP_TRANSPORT_IS_PLAYING;
+    clap_process_t process{};
+    process.frames_count = frames;
+    process.transport = &transport;
+    process.audio_outputs_count = Nodes + 1;
+    process.audio_outputs = buses;
+    process.in_events = &events;
+    auto reference = std::make_unique<SceneMixer>();
+    reference->prepare(96000);
+    reference->setPatch(plugin->current().base, -1);
+    reference->reseed();
+    // The 192 kHz stream interpolates between successive 96 kHz network samples.
+    std::array<float, Nodes> previous{}, next{};
+    float stereo[2];
+    reference->render(stereo, 1, true, nullptr, next.data());
+    previous = next;
+    double energy[Nodes]{};
+    for (int block = 0; block < 7; ++block) {
+        if (block == 1)
+            for (int n = 0; n < Nodes; ++n) {
+                plugin->strike(n);
+                reference->strike(1u << n, false);
+            }
+        if (block == 4) channels[2] = nullptr;
+        check(plugin->process(process) == CLAP_PROCESS_CONTINUE, "High-rate stems");
+        process.in_events = nullptr;
+        for (int i = 0; i < frames; ++i) {
+            int frame = block * frames + i;
+            if (frame == 137) reference->strike(128, false);
+            for (int n = 0; n < Nodes; ++n) {
+                if (!channels[n]) continue;
+                float expected = previous[n] + (frame % 2 ? .5f : 0.f) * (next[n] - previous[n]);
+                check(std::abs(feeds[n][i] - expected) < 1.e-6, "Node order, event offset or interpolation");
+                energy[n] += feeds[n][i] * feeds[n][i];
+            }
+            if (frame % 2) {
+                previous = next;
+                reference->render(stereo, 1, true, nullptr, next.data());
+            }
+        }
+    }
+    for (double e : energy) check(e > 0, "Disconnected node");
+    plugin->nodeOutputs = false;
+    check(plugin->process(process) == CLAP_PROCESS_CONTINUE, "Return to Main Only");
+    for (int n = 0; n < Nodes; ++n)
+        if (channels[n])
+            for (double sample : feeds[n]) check(sample == 0, "Stale mono output");
+    process.audio_outputs_count = 1;
+    plugin->nodeOutputs = true;
+    check(plugin->process(process) == CLAP_PROCESS_CONTINUE, "Main-only host after routing change");
+}
+
+// Check simultaneous metering and direct outputs through a step change inside a block.
+static void nodeFadeTest() {
+    constexpr int rate = 48000, frames = 1021;
+    auto mixer = std::make_unique<SceneMixer>();
+    auto stereoOnly = std::make_unique<SceneMixer>();
+    auto source = starterProject()->working;
+    SceneProgram score{};
+    score.length = 2;
+    score.hertz = 64; // 750 frames per step
+    for (int i = 0; i < 2; ++i) {
+        score.steps[i] = {source, 9, i};
+        for (int n = 0; n < Nodes; ++n) {
+            score.steps[i].patch[Solo + n] = float(n == i);
+            score.steps[i].patch[Mute + n] = 0;
+            score.steps[i].patch[NodeOffset + n * NodeStride + 1] = .8f;
+        }
+    }
+    for (SceneMixer *m : {mixer.get(), stereoOnly.get()}) {
+        m->prepare(rate);
+        m->setPatch(score.steps[0].patch, 0);
+        m->reseed();
+    }
+    auto tap = std::make_unique<AnalysisWindows<Nodes>>();
+    tap->prepare(rate);
+    tap->enable(true);
+    mixer->monitorNodes(tap.get());
+    ScenePlayer player, baseline;
+    for (auto *p : {&player, &baseline}) {
+        p->prepare(rate);
+        p->setProgram(score);
+    }
+    std::array<float, frames * Nodes> nodes;
+    std::array<float, frames * 2> main, expected;
+    int at = 0;
+    double energy[2]{};
+    for (int j = 0; j < 4; ++j) {
+        nodes.fill(-999.f);
+        player.render(*mixer, main.data(), frames, .5f, nullptr, nodes.data());
+        baseline.render(*stereoOnly, expected.data(), frames, .5f);
+        check(main == expected, "Node outputs changed Main through a scene fade");
+        for (int i = 0; i < frames; ++i, ++at) {
+            for (int n = 0; n < Nodes; ++n) {
+                float sample = nodes[i * Nodes + n];
+                check(std::isfinite(sample) && sample != -999.f, "Missing node during a scene change");
+                if (n > 1) check(sample == 0, "Solo leaked into another node");
+                else if (at % 750 > 500) {
+                    if ((at / 750) % 2 == n) energy[n] += sample * sample;
+                    else check(std::abs(sample) < 1e-6f, "Outgoing scene playing past its fade");
+                }
+            }
+        }
+    }
+    check(energy[0] > 0 && energy[1] > 0, "Missing incoming solo node");
+}
+
+static void dawTest() {
+    auto f = std::make_unique<Instrument>(&host);
+    auto project = starterProject();
+    project->active = 0;
+    project->fadeMs = 5;
+    for (int i=0; i<8; ++i) {
+        project->working[NodeOffset + i * NodeStride + 1] = .7f;
+        project->working[DelaySend+i] = project->working[VerbSend+i] = .8f;
+    }
+    project->working[DelayReturn] = project->working[VerbReturn] = .7f;
+    project->working[DelayMs] = 50;
+    for (int i=0; i<=1; ++i) {
+        Scene s{};
+        s.name = i ? "Two" : "One";
+        s.patch = project->working;
+        s.patch[Regen] = i ? .38f : .17f;
+        project->scenes[i] = s;
+    }
+    auto input = encodeProject(*project);
+    check(f->load(input), "DAW fixture");
+    auto original=f->portableProject();
+    for (int i=0;i<6;++i) f->daw[i] = 1;
+    f->daw[1] = 2;
+    auto state=f->save();
+    check(f->portableProject()==original, "Instance controls in project");
+    check(f->load(state) && f->save()==state, "DAW session roundtrip");
+    check(f->activate(48000), "DAW activation");
+    float channels[6][512]{};
+    float *ptrs[6];
+    for (int i=0;i<6;++i) ptrs[i]=channels[i];
+    clap_audio_buffer_t buses[11]{};
+    for(int i=0;i<3;++i) {
+        auto &bus=buses[i?8+i:0];
+        bus.data32=ptrs+2*i;
+        bus.channel_count=2;
+    }
+    clap_event_transport_t t{};
+    t.flags=CLAP_TRANSPORT_IS_PLAYING|CLAP_TRANSPORT_HAS_TEMPO|
+        CLAP_TRANSPORT_HAS_BEATS_TIMELINE|CLAP_TRANSPORT_HAS_TIME_SIGNATURE;
+    t.tsig_num=7; t.tsig_denom=8;
+    t.tempo=120;
+    // Host positions can straddle a bar between adjacent process blocks.
+    for (double fraction : {0.25, 0.75}) {
+        DawClock clock;
+        const auto bar = 7 * CLAP_BEATTIME_FACTOR;
+        const auto phase = [&](double samples) {
+            t.song_pos_beats = bar + std::llround(samples * CLAP_BEATTIME_FACTOR / 24000.);
+            t.bar_start = samples < 0 ? bar / 2 : bar;
+            clock.observe(t);
+            return clock.tick();
+        };
+        check(phase(fraction-1) == (fraction > .5 ? 3 : 0), "Boundary before block split");
+        check(phase(fraction) == (fraction < .5 ? 3 : 0), "Boundary after block split");
+        check(!clock.tick(), "Repeated boundary");
+    }
+    t.bar_start=0;
+    t.song_pos_beats=CLAP_BEATTIME_FACTOR*3;
+    clap_event_midi_t pc{};
+    pc.header={sizeof(pc),10,CLAP_CORE_EVENT_SPACE_ID,CLAP_EVENT_MIDI,0};
+    pc.data[0]=0xc0; pc.data[1]=1;
+    clap_input_events_t events{&pc,
+        [](const clap_input_events_t*)->uint32_t{return 1;},
+        [](const clap_input_events_t *e,uint32_t){return static_cast<const clap_event_header_t*>(e->ctx);}};
+    clap_process_t p{};
+    p.audio_outputs=buses;
+    p.audio_outputs_count=11;
+    p.transport=&t;
+    p.in_events=&events;
+    auto run=[&](int frames) {
+        p.frames_count=frames;
+        check(f->process(p)==CLAP_PROCESS_CONTINUE,"DAW process");
+        p.in_events=nullptr;
+        p.transport=nullptr;
+    };
+    run(224);
+    check(f->nextScene==1, "Program not queued");
+    for(int i=0;i<23;++i) run(512);
+    check(f->nextScene==1 && f->value(Regen)!=38,"Early 7/8 change");
+    run(1);
+    check(f->nextScene==-1 && f->value(Regen)==38,"Missing scene on bar");
+    f->finishLaunch();
+    check(f->current().slot==1,"Scene display did not follow audio");
+    f->daw[1]=1;
+    f->requestLaunch(1,2);
+    for (int i=0;i<23;++i) run(512);
+    run(223);
+    check(f->nextClip==2,"Clip launched early");
+    run(240);
+    // Publish another snapshot while the host defers the launch callback.
+    f->setRate(50);
+    run(32);
+    f->setRate(51);
+    run(32);
+    f->finishLaunch();
+    check(f->takeKey().second==2,"Clip failed to launch");
+    f->strike(0);
+    double delay=0, verb=0;
+    for(int i=0;i<45;++i) {
+        run(256);
+        for(int j=0;j<256;++j) {
+            delay+=std::abs(channels[2][j]);
+            verb+=std::abs(channels[4][j]);
+        }
+    }
+    check(delay>0 && verb>0,"Return feeds silent");
+    check(std::abs(f->playTick()/double(ClipTicks)-.49)<.01,"Beat length");
+    t.flags=0; p.transport=&t; run(256);
+    t.flags=CLAP_TRANSPORT_IS_PLAYING|CLAP_TRANSPORT_HAS_TEMPO;
+    p.transport=&t; run(240);
+    check(std::abs(f->playTick()/double(ClipTicks)-.01)<.002,"Restart");
+    clap_event_param_value_t macro{};
+    macro.header={sizeof(macro),5,CLAP_CORE_EVENT_SPACE_ID,CLAP_EVENT_PARAM_VALUE,0};
+    macro.note_id=macro.key=macro.channel=macro.port_index=-1;
+    macro.param_id=MacroBase;
+    macro.value=32;
+    p.in_events=&events; events.ctx=&macro;
+    f->daw[4]=0;
+    run(256);
+    check(f->value(Regen)==32 && f->value(MacroBase)==32,"Macro automation");
+    for (int i=2;i<6;++i) for(int j=0;j<256;++j)
+        check(channels[i][j]==0,"Disabled wet stem");
+    f->deactivate();
+}
+
 int main(int argc, char **argv) {
     try {
         check(argc == 3, "Expected project and Thor oracle");
+        dawTest();
+        nodeOutputTest();
+        nodeFadeTest();
         Spectrum spectrum;
         std::array<float, 2 * Spectrum::Frames> signal{};
         for (int i = 0; i < Spectrum::Frames; ++i) {
@@ -113,32 +393,50 @@ int main(int argc, char **argv) {
         std::array<float, frames * 2> stereo;
         std::array<float, frames> left, right;
         float *channels[]{left.data(), right.data()};
-        clap_audio_buffer_t audio{};
-        audio.channel_count = 2;
-        audio.data32 = channels;
+        clap_audio_buffer_t audio[Nodes + 1]{};
+        audio[0].channel_count = 2;
+        audio[0].data32 = channels;
+        std::array<float, frames * Nodes> expectedNodes;
+        float outputs[Nodes][frames]{};
+        float *ports[Nodes];
+        for (int i = 0; i < Nodes; ++i) {
+            ports[i] = outputs[i];
+            audio[i + 1].channel_count = 1;
+            audio[i + 1].data32 = &ports[i];
+        }
         clap_event_transport_t transport{};
         transport.flags = CLAP_TRANSPORT_IS_PLAYING;
         clap_process_t process{};
         process.transport = &transport;
         process.frames_count = frames;
-        process.audio_outputs_count = 1;
-        process.audio_outputs = &audio;
+        process.audio_outputs_count = Nodes + 1;
+        process.audio_outputs = audio;
         double energy = 0;
         for (int block = 0; block < 760; ++block) {
             if (block == 5) {
                 reference->strike(1, false);
                 instrument->strike(0);
             }
-            reference->render(stereo.data(), frames, true);
+            instrument->nodeOutputs = block >= 3 && block < 750;
+            reference->render(stereo.data(), frames, true, nullptr, expectedNodes.data());
             check(instrument->process(process) == CLAP_PROCESS_CONTINUE, "Audio stopped");
             for (int i = 0; i < frames; ++i) {
                 check(std::isfinite(left[i]) && std::abs(left[i] - stereo[2 * i]) < .00001f &&
                           std::abs(right[i] - stereo[2 * i + 1]) < .00001f,
                       "Audio differs from Thor");
+                for (int j = 0; j < Nodes; ++j) {
+                    const float expected = instrument->nodeOutputs ? expectedNodes[i * Nodes + j] : 0;
+                    check(outputs[j][i] == expected, "Node audio differs from Thor monitor");
+                }
                 energy += double(left[i]) * left[i] + double(right[i]) * right[i];
             }
         }
         check(energy > 0, "Silent render");
+        process.audio_outputs_count = 1;
+        check(instrument->peakMicros.load() > 0, "Missing callback measurements");
+        instrument->clearReport();
+        check(!instrument->peakMicros.load() && !instrument->overBudget.load() &&
+              !instrument->lostGestures.load(), "Timing counters did not clear");
         if (!parsed->scenes.empty()) {
             instrument->select(parsed->scenes.begin()->first, 3, false);
             instrument->process(process);

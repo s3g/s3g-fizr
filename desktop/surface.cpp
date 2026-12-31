@@ -1,4 +1,5 @@
 #include "surface.h"
+#include "thor_fonts.h"
 #include "display_preferences.h"
 #include "instrument.h"
 #include "sound_fields.h"
@@ -26,7 +27,10 @@ using namespace VSTGUI;
 using namespace fizr;
 namespace {
 // Upper screen uses FizrPatchView's 960 x 540 drawing coordinates.
-constexpr double scale = H / 540., left = 978., right = 1520.;
+constexpr double scale = H / 540., split = thorLayout::upperWidth / scale;
+// Same 17 point margin on either side of the control panel as ROUT.
+constexpr double left = split + 17 / scale, right = (W - 17) / scale;
+constexpr double headerTop = 17 / scale, headerBottom = 61 / scale;
 constexpr CColor back{19, 22, 20, 255}, panel{29, 35, 30, 255}, plot{16, 20, 17, 255}, rule{58, 69, 59, 255},
     dim{164, 177, 165, 255}, text{234, 240, 229, 255}, hit{216, 241, 166, 255}, pos{239, 165, 115, 255},
     neg{128, 205, 219, 255}, modPos{199, 162, 240, 255}, modNeg{132, 202, 146, 255}, active{47, 61, 47, 255},
@@ -55,12 +59,17 @@ enum class View {
     Name,
     Delete,
     CopySound,
-    ManageScene
+    ManageScene,
+    Shortcuts,
+    Daw
 };
 enum class Action {
     Page,
     Settings,
     HelperText,
+    ResetReport,
+    DawOutputs,
+    DawOption,
     View,
     Brush,
     Layer,
@@ -183,18 +192,15 @@ CRect cell(int index) {
     return {x, y, x + 59, y + 59};
 }
 CRect slot(double x0, double x1, double y, double h, int i, int n) {
-    double w = (x1 - x0 + 4) / n;
-    return {x0 + i * w, y, x0 + (i + 1) * w - 4, y + h};
+    constexpr double gap = 4 / scale;
+    double w = (x1 - x0 + gap) / n;
+    return {x0 + i * w, y, x0 + (i + 1) * w - gap, y + h};
 }
 constexpr double panX = 747, panY = 258, panRadius = 121;
 constexpr CRect xy{606, 137, 888, 419};
 class ThorSurface final : public Surface {
   public:
     explicit ThorSurface(Instrument &instrument) : f(instrument) {
-        for (unsigned i = 9; i < fonts.size(); ++i) {
-            fonts[i] = owned(new CFontDesc("IBM Plex Mono", i));
-            buttons[i] = owned(new CFontDesc("IBM Plex Mono Medm", i));
-        }
         levelDb.fill(-90.f);
         setWantsIdle(true);
         setWantsFocus(true);
@@ -295,6 +301,31 @@ class ThorSurface final : public Surface {
     void onIdle() override {
         if (!isVisible())
             return;
+        // Some hosts defer main-thread callbacks while a window is open.
+        f.finishLaunch();
+        if (seenLaunch != f.launchGeneration && drag == Drag::None && !nameEdit) {
+            seenLaunch = f.launchGeneration;
+            emptySlot = -1;
+            scenePage = std::max(0, currentSlot()) / 8;
+            routeRamps = {};
+            linkedFaders.clear();
+            pendingPan = keyboardControl = -1;
+            refreshProject();
+            rebuild();
+        }
+        const auto now = nowMs();
+        const auto serial = f.editSerial();
+        // Keep automation, meter decay, short-lived feedback and wire ramps
+        // animated. Park static surfaces between input or project changes.
+        if (f.running.load() || f.manual() || f.recording() || drag != Drag::None ||
+            imported != f.current().project || serial != displaySerial ||
+            f.meters[AudioMeters].load(std::memory_order_relaxed) > .0001f ||
+            shownRecording != f.recording() || settingsOpen)
+            animateUntil = now + 1050.;
+        if (now > animateUntil && now < nextRefresh)
+            return;
+        nextRefresh = now + 250.;
+        displaySerial = serial;
         refreshProject();
         if (view == View::CopySound && !copyCurrent()) {
             view = copyReturn;
@@ -332,9 +363,45 @@ class ThorSurface final : public Surface {
     }
     void draw(CDrawContext *c) override;
     void onMouseDownEvent(MouseDownEvent &) override;
+    bool navigate(char32_t key) {
+        if (drag != Drag::None || view == View::Delete || view == View::Name || confirmClear) return false;
+        if (key >= 'A' && key <= 'Z') key += 'a' - 'A';
+        auto go = [&](Action action, int arg=0) { activate({{}, "", action, arg}); };
+        auto section = [&](Page p) { go(Action::Page, int(p)); };
+        auto screen = [&](View v) { go(Action::View, int(v)); };
+        switch (key) {
+        case '1': case '2': case '3': case '4':
+            if (page == Page::Mix && mixView == View::Pan) mixView = View::Mixer;
+            screen(View(key-'1'));
+            break;
+        case 'u': case 'd': case 'k':
+            section(Page::Setup);
+            settingsOpen = key != 'u';
+            if (settingsOpen) screen(key == 'd' ? View::Daw : View::Shortcuts);
+            break;
+        case 'l': section(Page::Scenes); break;
+        case 'm': case 's':
+            section(Page::Mix);
+            if (key == 's') screen(View::Sends);
+            break;
+        case 'i': section(Page::Nodes); go(Action::NodeTab,1); break;
+        case 'b': section(Page::Nodes); go(Action::EngineMenu); break;
+        case 'e': section(Page::Nodes); screen(View::Sound); break;
+        case 'c': go(Action::ClipPage); break;
+        case 'f': section(Page::Fx); break;
+        default: return false;
+        }
+        keyboardControl = -1;
+        rebuild();
+        return true;
+    }
     void onKeyboardEvent(KeyboardEvent &e) override {
         if (e.type != EventType::KeyDown || nameEdit || !getFrame() || getFrame()->getFocusView() != this)
             return;
+        if (!e.isRepeat && e.modifiers.is(ModifierKey::None) && navigate(e.character)) {
+            e.consumed = true;
+            return;
+        }
         if (e.virt == VirtualKey::Escape) {
             if (!linkedFaders.empty() && (view == View::Mixer || view == View::Sends)) {
                 linkedFaders.clear();
@@ -345,6 +412,8 @@ class ThorSurface final : public Surface {
             keyboardControl = -1;
             if (clips)
                 clips = false;
+            else if (view == View::Daw || view == View::Shortcuts)
+                view = matrix;
             else if (page == Page::Setup && settingsOpen)
                 settingsOpen = false;
             else if (authorView())
@@ -466,6 +535,8 @@ class ThorSurface final : public Surface {
         double start = 0, end = 0;
     };
     std::array<Ramp, 2 * Routes> routeRamps{};
+    unsigned displaySerial = 0;
+    double animateUntil = 0, nextRefresh = 0;
     static double nowMs() {
         return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch())
             .count();
@@ -493,7 +564,7 @@ class ThorSurface final : public Surface {
     int route = 0, bGain = 36, bMod = 62, fxTab = 0, scenePage = 0;
     bool mod = false, routePad = false, clips = false;
     std::shared_ptr<const Project> imported;
-    unsigned generation = ~0u;
+    unsigned generation = ~0u, seenLaunch = f.launchGeneration;
     int editStep = 0, stepPage = 0, pickStep = 0, manageSlot = -1, targetSlot = -1;
     int selectedField = -1, variation = 8, nameMode = 0, pendingPan = -1, downJack = -1;
     View copyReturn = View::Sound, nameReturn = View::Library;
@@ -517,8 +588,10 @@ class ThorSurface final : public Surface {
     void saveFile(bool saveAs);
     void pasteSound(int dest, bool vary);
     bool disabled(const Control &) const;
-    bool authorView() const { return view >= View::Arrangement; }
-    std::array<SharedPointer<CFontDesc>, 25> fonts, buttons;
+    bool authorView() const { return view >= View::Arrangement && view <= View::ManageScene; }
+    mutable ThorFonts fonts;
+    const bool audit = std::getenv("FIZR_EDITOR_AUDIT") != nullptr;
+    mutable std::set<std::string> audited;
     int keyboardControl = -1;
     std::vector<Control> controls;
     std::set<int> linkedFaders;
@@ -574,17 +647,20 @@ class ThorSurface final : public Surface {
         return (id == dragId || id == secondId) ? f.value(id) : f.displayValue(id);
     }
     int minimum(int id) const {
+        if (isMacro(id)) return 0;
         if (id <= recallDial)
             return id == variationDial ? 1 : 0;
         return id == lengthDial ? 250
                                 : id == fadeDial || id == amountDial ? 0 : id < 0 ? -100 : thor::minimum[id];
     }
     int maximum(int id) const {
+        if (isMacro(id)) return 100;
         if (id <= recallDial)
             return id == rateDial ? 880 : id == variationDial ? 25 : 1000;
         return id == lengthDial ? 30000 : id == fadeDial ? 1000 : id < 0 ? 100 : thor::maximum[id];
     }
     int defaultValue(int id) const {
+        if (isMacro(id)) return 0;
         if (id <= recallDial)
             return id == rateDial ? 400 : id == variationDial ? 8 : 100;
         return id == lengthDial
@@ -650,9 +726,11 @@ class ThorSurface final : public Surface {
         scenePage = std::max(0, currentSlot()) / 8;
         rebuild();
     }
-    void label(CDrawContext *c, CRect box, const std::string &s, CColor color = text, int size = 14,
+    // Font sizes are specified in the 450-point editor, independently of the
+    // 540-unit patch drawing. Apply the host's zoom only once, at the frame.
+    void label(CDrawContext *c, CRect box, const std::string &s, CColor color = text, int size = 13,
                CHoriTxtAlign align = kLeftText, bool button = false) const {
-        if (s.empty())
+        if (s.empty() || box.getWidth() <= 0 || box.getHeight() <= 0)
             return;
         CRect clip;
         c->getClipRect(clip);
@@ -660,22 +738,47 @@ class ThorSurface final : public Surface {
         r.bound(clip);
         if (r.isEmpty())
             return;
+        const auto preferred = size;
+        const double width = box.getWidth() - 4 / scale;
+        c->setFont(fonts.get(size / scale, button));
+        while (size > 10 && (c->getStringWidth(s.c_str()) > width ||
+                             size + 1 > box.getHeight() * scale))
+            c->setFont(fonts.get(--size / scale, button));
+        std::string fitted;
+        if (c->getStringWidth(s.c_str()) > width) {
+            fitted = s;
+            do {
+                auto last = fitted.size() - 1;
+                while (last && (static_cast<unsigned char>(fitted[last]) & 0xc0) == 0x80)
+                    --last;
+                fitted.resize(last);
+            } while (!fitted.empty() && c->getStringWidth((fitted + "…").c_str()) > width);
+            fitted += "…";
+        }
+        const auto &caption = fitted.empty() ? s : fitted;
+        if (audit) {
+            auto key = std::to_string(int(view)) + "/" + std::to_string(int(page)) + "/" +
+                       std::to_string(int(box.left)) + "/" + std::to_string(int(box.top)) + "/" + s;
+            if (audited.insert(key).second)
+                std::fprintf(stderr, "FIZR_LABEL %d %d %.1f %.1f %.1f %.1f %.1f %d %d %s %s\n",
+                             int(view), int(page), box.left * scale, box.top * scale,
+                             box.getWidth() * scale, box.getHeight() * scale,
+                             c->getStringWidth(caption.c_str()) * scale, preferred, size,
+                             button ? "Medium" : "Regular", caption.c_str());
+        }
         c->setClipRect(r);
-        c->setFont(button ? buttons[size] : fonts[size]);
-        while (button && size > 10 && c->getStringWidth(s.c_str()) + 2 > box.getWidth())
-            c->setFont(buttons[--size]);
         c->setFontColor(color);
-        c->drawString(s.c_str(), box, align);
+        c->drawString(caption.c_str(), box, align);
         c->setClipRect(clip);
     }
     void add(CRect box, std::string title, Action a, int arg = 0, Style style = Style::Button,
              int setting = 0) {
         controls.push_back({box, std::move(title), a, arg, setting, style});
     }
-    void tabs(double y, std::initializer_list<const char *> names, Action a) {
+    void tabs(double y, std::initializer_list<const char *> names, Action a, double height = 40) {
         int i = 0;
         for (auto name : names) {
-            add(slot(left, right, y, 40, i, int(names.size())), name, a, i, Style::Tab);
+            add(slot(left, right, y, height, i, int(names.size())), name, a, i, Style::Tab);
             ++i;
         }
     }
@@ -687,7 +790,7 @@ class ThorSurface final : public Surface {
     }
     void nodes(double y) {
         for (int i = 0; i < 8; ++i)
-            add(slot(left, right, y, 37, i, 8), number(i + 1), Action::Node, i, Style::Tab);
+            add(slot(left, right, y, 45, i, 8), number(i + 1), Action::Node, i, Style::Tab);
     }
     void rebuild();
     bool selected(const Control &) const;
@@ -707,7 +810,7 @@ class ThorSurface final : public Surface {
     void subTabs(std::initializer_list<const char *> names, Action a) {
         int i = 0;
         for (auto name : names) {
-            add(slot(left + 170, f.recording() && !clips ? right - 106 : right, 100, 37, i,
+            add(slot(left + 170, f.recording() && !clips ? right - 106 : right, 113, 47, i,
                      int(names.size())),
                 name, a, i, Style::Tab);
             ++i;
@@ -857,20 +960,24 @@ void ThorSurface::rebuild() {
     f.workspace = {bGain, bMod, route, matrix == View::Wires, routePad, mod, routePad};
     controls.clear();
     shownRecording = f.recording();
-    tabs(4, {"PATCH", "NODES", "MOTION", "SCENES", "SETUP", "MIX", "FX"}, Action::Page);
-    tabs(52, {"GRID", "WIRES", "METERS", "RELAY"}, Action::View);
+    tabs(7 / scale, {"PATCH", "NODES", "MOTION", "SCENES", "SETUP", "MIX", "FX"}, Action::Page, 42 / scale);
+    tabs(52 / scale, {"GRID", "WIRES", "METERS", "RELAY"}, Action::View, 41 / scale);
     if (clips) {
         subTabs({"CLIP 1", "CLIP 2", "CLIP 3", "CLIP 4"}, Action::Clip);
         if (scene()) {
-            slider(146, 0, 1, "CLIP LENGTH", lengthDial);
-            add(slot(left, right, 219, 48, 0, 3), f.recording() ? "STOP REC" : "RECORD", Action::Record);
-            add(slot(left, right, 219, 48, 1, 3), f.take().enabled ? "CLIP ON" : "CLIP OFF",
+            if (int clock = f.daw[3]) {
+                int beats = 1 << (clock-1);
+                add(slot(left,right,167,58,0,1),"DAW CLIP  /  "+number(beats)+(beats==1?" BEAT":" BEATS"),
+                    Action::View, int(View::Daw), Style::Tab);
+            } else slider(167, 0, 1, "CLIP LENGTH", lengthDial);
+            add(slot(left, right, 240, 48, 0, 3), f.recording() ? "STOP REC" : "RECORD", Action::Record);
+            add(slot(left, right, 240, 48, 1, 3), f.take().enabled ? "CLIP ON" : "CLIP OFF",
                 Action::EnableClip);
-            add(slot(left, right, 219, 48, 2, 3), confirmClear ? "CONFIRM CLEAR" : "CLEAR CLIP",
+            add(slot(left, right, 240, 48, 2, 3), confirmClear ? "CONFIRM CLEAR" : "CLEAR CLIP",
                 Action::ClearClip);
-            add(slot(left, right, 279, 48, 0, 3), "EDIT CONTROLS", Action::EditClipControls);
-            add(slot(left, right, 279, 48, 1, 3), "UNDO GESTURE", Action::UndoClip);
-            add(slot(left, right, 279, 48, 2, 3), "↤ REWIND", Action::Rewind);
+            add(slot(left, right, 300, 48, 0, 3), "EDIT CONTROLS", Action::EditClipControls);
+            add(slot(left, right, 300, 48, 1, 3), "UNDO GESTURE", Action::UndoClip);
+            add(slot(left, right, 300, 48, 2, 3), "↤ REWIND", Action::Rewind);
         }
     } else
         switch (page) {
@@ -881,46 +988,46 @@ void ThorSurface::rebuild() {
                     const char *options[] = {"HIGH / QUICK", "MID / MODERATE", "LOW / SLOW",
                                              "ROUTES + NODES"};
                     for (int i = 0; i < 4; ++i)
-                        add(slot(left, right, 145 + 55 * i, 47, 0, 1), options[i], Action::Roll, i);
-                    add(slot(left, right, 370, 42, 0, 1), "CANCEL", Action::RandomMenu);
+                        add(slot(left, right, 166 + 55 * i, 47, 0, 1), options[i], Action::Roll, i);
+                    add(slot(left, right, 391, 42, 0, 1), "CANCEL", Action::RandomMenu);
                 } else {
                     for (int i = 0; i < 4; ++i)
-                        add(slot(left, right, 145, 40, i, 4),
+                        add(slot(left, right, 166, 46, i, 4),
                             std::array<const char *, 4>{"BRUSH", "ROUTE", "GAIN", "MOD"}[i],
                             i < 2 ? Action::Brush : Action::Layer, i % 2, Style::Tab);
-                    slider(195, 0, 2, "GAIN", target(false));
-                    slider(195, 1, 2, "MOD", target(true));
-                    add(slot(left, right, 267, 53, 0, 3), "RND", Action::RandomMenu);
-                    add(slot(left, right, 267, 53, 1, 3), "UNDO RND", Action::Restore, 1);
-                    slider(263, 2, 3, "REGEN", Regen);
-                    add(slot(left, right, 339, 53, 0, 3), "FLIP", Action::Flip);
-                    add(slot(left, right, 339, 53, 1, 3), "CLEAR", Action::Clear);
-                    slider(335, 2, 3, "ROUTE FADE", fadeDial);
+                    slider(216, 0, 2, "GAIN", target(false));
+                    slider(216, 1, 2, "MOD", target(true));
+                    add(slot(left, right, 288, 53, 0, 3), "RND", Action::RandomMenu);
+                    add(slot(left, right, 288, 53, 1, 3), "UNDO RND", Action::Restore, 1);
+                    slider(284, 2, 3, "REGEN", Regen);
+                    add(slot(left, right, 360, 53, 0, 3), "FLIP", Action::Flip);
+                    add(slot(left, right, 360, 53, 1, 3), "CLEAR", Action::Clear);
+                    slider(356, 2, 3, "ROUTE FADE", fadeDial);
                 }
             } else if (patchTab == 1) {
-                tabs(145, {"ISLANDS", "PAIRS", "HUB", "CLUSTERS"}, Action::Structure);
-                nodes(197);
-                slider(249, 0, 3, "AMOUNT", amountDial);
-                add(slot(left, right, 249, 62, 1, 3), "APPLY", Action::Apply);
-                add(slot(left, right, 249, 62, 2, 3), "UNDO", Action::Restore, 0);
+                tabs(166, {"ISLANDS", "PAIRS", "HUB", "CLUSTERS"}, Action::Structure);
+                nodes(218);
+                slider(270, 0, 3, "AMOUNT", amountDial);
+                add(slot(left, right, 270, 62, 1, 3), "APPLY", Action::Apply);
+                add(slot(left, right, 270, 62, 2, 3), "UNDO", Action::Restore, 0);
             } else {
-                nodes(145);
-                slider(195, 0, 3, "NODE SEND", BusSend + node());
-                slider(195, 1, 3, "RETURN TO", BusDest);
-                slider(195, 2, 3, "RETURN GAIN", BusReturn);
+                nodes(166);
+                slider(216, 0, 3, "NODE SEND", BusSend + node());
+                slider(216, 1, 3, "RETURN TO", BusDest);
+                slider(216, 2, 3, "RETURN GAIN", BusReturn);
                 const char *types[] = {"DRY", "WOOL", "RELAY", "PHASE", "THRT", "RPHAS", "WEAVE"};
                 for (int i = 0; i < 7; ++i)
-                    choice(267, i, 7, types[i], BusInsert, i);
+                    choice(288, i, 7, types[i], BusInsert, i);
                 int k = shownEffect = val(BusInsert);
                 if (k == 6) {
                     for (int i = 0; i < 4; ++i)
-                        slider(323, i, 4, bay::weave[i], WeaveReturn + i);
-                    choice(389, 0, 4, "HOLD", WeaveReturn + 4, -1);
+                        slider(344, i, 4, bay::weave[i], WeaveReturn + i);
+                    choice(410, 0, 4, "HOLD", WeaveReturn + 4, -1);
                 } else if (k) {
                     int n = k == 5 ? 4 : 3;
                     int id = k == 5 ? ReactiveBus : BusInsert + 3 + 3 * (k - 1);
                     for (int i = 0; i < n; ++i)
-                        slider(323, i, n, bay::labels[k == 5 ? 9 : k][i], id + i);
+                        slider(344, i, n, bay::labels[k == 5 ? 9 : k][i], id + i);
                 }
             }
             break;
@@ -930,10 +1037,10 @@ void ThorSurface::rebuild() {
             if (view == View::Bay)
                 buildBay();
             else {
-                nodes(141);
-                add(slot(left, right, 241, 48, 0, 2), "EDIT N" + number(node() + 1), Action::View,
+                nodes(166);
+                add(slot(left, right, 262, 48, 0, 2), "EDIT N" + number(node() + 1), Action::View,
                     int(View::Sound));
-                add(slot(left, right, 241, 48, 1, 2), "BROWSE SOUNDS", Action::EngineMenu);
+                add(slot(left, right, 262, 48, 1, 2), "BROWSE SOUNDS", Action::EngineMenu);
             }
             break;
         case Page::Motion:
@@ -941,28 +1048,28 @@ void ThorSurface::rebuild() {
             if (motionTab) {
                 const char *modes[] = {"OFF", "FOLLOW", "AVOID", "EDGE"};
                 for (int i = 0; i < 4; ++i)
-                    choice(146, i, 4, modes[i], React, i);
-                slider(204, 0, 2, "DEPTH", ReactDepth);
-                slider(204, 1, 2, "THRESHOLD", Threshold);
-                slider(279, 0, 2, "ATTACK", AttackMs);
-                slider(279, 1, 2, "RELEASE", ReleaseMs);
+                    choice(167, i, 4, modes[i], React, i);
+                slider(225, 0, 2, "DEPTH", ReactDepth);
+                slider(225, 1, 2, "THRESHOLD", Threshold);
+                slider(300, 0, 2, "ATTACK", AttackMs);
+                slider(300, 1, 2, "RELEASE", ReleaseMs);
                 break;
             }
             for (int i = 0; i < 4; ++i)
-                choice(145, i, 4, std::array<const char *, 4>{"OFF", "FLOW", "CHASE", "SCATTER"}[i], Shape,
+                choice(166, i, 4, std::array<const char *, 4>{"OFF", "FLOW", "CHASE", "SCATTER"}[i], Shape,
                        i);
             for (int i = 0; i < 5; ++i)
-                choice(197, i, 5,
+                choice(218, i, 5,
                        std::array<const char *, 5>{"LEVEL", "SWING", "GATE", "RATE ×1", "RATE ×8"}[i],
                        i < 3 ? Response : Fast, i < 3 ? i : i - 3);
-            slider(248, 0, 2, "DEPTH", Depth);
-            slider(248, 1, 2, "RATE", Rate);
-            choice(318, 0, 2, "HOLD", Hold, -1);
-            slider(318, 1, 2, "ROUTE MOD", MotionOffset + route);
+            slider(269, 0, 2, "DEPTH", Depth);
+            slider(269, 1, 2, "RATE", Rate);
+            choice(339, 0, 2, "HOLD", Hold, -1);
+            slider(339, 1, 2, "ROUTE MOD", MotionOffset + route);
             break;
         case Page::Scenes: {
             for (int i = 0; i < 4; ++i)
-                add(slot(left, right, 144, 41, i, 4),
+                add(slot(left, right, 165, 41, i, 4),
                     std::array<const char *, 4>{"LIVE", "SEQUENCE", scene() ? "UPDATE" : "SAVE",
                                                 "DUPLICATE"}[i],
                     i < 2 ? Action::Sequence : Action::SceneStore, i < 2 ? i : i - 2,
@@ -970,82 +1077,91 @@ void ThorSurface::rebuild() {
             for (int i = 0; i < 8; ++i) {
                 int id = 8 * scenePage + i;
                 auto it = imported->scenes.find(id);
-                add(slot(left, right - 55, 197 + 48 * (i / 4), 42, i % 4, 4),
+                add(slot(left, right - 55, 218 + 48 * (i / 4), 42, i % 4, 4),
                     it == imported->scenes.end() ? "—" : it->second.name, Action::Scene, id, Style::Scene);
             }
-            add({right - 48, 197, right, 233}, "‹", Action::ScenePage, -1);
-            add({right - 48, 254, right, 290}, "›", Action::ScenePage, 1);
-            add(slot(left, right, 309, 60, 0, 4), "SAVE AS", Action::SceneStore, 2);
-            add(slot(left, right, 309, 60, 1, 4), "LIBRARY", Action::Library);
-            add({(left + right) / 2 + 3, 309, right, 369}, "RECALL FADE", Action::Param, recallDial,
+            add({right - 48, 218, right, 254}, "‹", Action::ScenePage, -1);
+            add({right - 48, 275, right, 311}, "›", Action::ScenePage, 1);
+            add(slot(left, right, 330, 60, 0, 4), "SAVE AS", Action::SceneStore, 2);
+            add(slot(left, right, 330, 60, 1, 4), "LIBRARY", Action::Library);
+            add({(left + right) / 2 + 3, 330, right, 390}, "RECALL FADE", Action::Param, recallDial,
                 Style::Fader);
             break;
         }
         case Page::Setup:
-            add(slot(left, right, 148, 47, 1, 2), settingsOpen ? "BACK" : "SETTINGS", Action::Settings);
-            if (settingsOpen)
-                add({left, 208, right, 256}, "HELPER TEXT", Action::HelperText);
+            add(slot(left, right, 169, 47, 1, 2), settingsOpen ? "BACK" : "SETTINGS", Action::Settings);
+            if (settingsOpen) {
+                add(slot(left,right,169,47,0,2), "KEYBOARD", Action::View, int(View::Shortcuts));
+                add(slot(left,right,229,48,0,2), "HELPER TEXT", Action::HelperText);
+                add(slot(left,right,229,48,1,2), "DAW", Action::View, int(View::Daw));
+                add({right - 160, 294, right, 340}, "RESET COUNTERS", Action::ResetReport);
+            }
             else {
-                add(slot(left, right, 148, 47, 0, 2), "LOAD PROJECT", Action::Import);
-                add(slot(left, right, 208, 48, 0, 2), "SAVE CURRENT", Action::SaveFile, 0);
-                add(slot(left, right, 208, 48, 1, 2), "SAVE AS…", Action::SaveFile, 1);
+                add(slot(left, right, 169, 47, 0, 2), "LOAD PROJECT", Action::Import);
+                add(slot(left, right, 229, 48, 0, 2), "SAVE CURRENT", Action::SaveFile, 0);
+                add(slot(left, right, 229, 48, 1, 2), "SAVE AS…", Action::SaveFile, 1);
             }
             break;
         case Page::Mix:
             for (int i = 0; i < 3; ++i)
-                add(slot(left, right, 144, 38, i, 3), std::array<const char *, 3>{"MIXER", "SENDS", "PAN"}[i],
+                add(slot(left, right, 165, 45, i, 3), std::array<const char *, 3>{"MIXER", "SENDS", "PAN"}[i],
                     Action::View, int(View::Mixer) + i, Style::Tab);
             if (mixView == View::Pan) {
-                choice(197, 0, 3, "LINEAR", PanMode, 0);
-                choice(197, 1, 3, "RING", PanMode, 1);
-                add(slot(left, right, 197, 43, 2, 3), "RESET RING", Action::ResetPan);
-                slider(248, 0, 1, "ROTATION", PanRotation);
+                choice(218, 0, 3, "LINEAR", PanMode, 0);
+                choice(218, 1, 3, "RING", PanMode, 1);
+                add(slot(left, right, 218, 43, 2, 3), "RESET RING", Action::ResetPan);
+                slider(269, 0, 1, "ROTATION", PanRotation);
             } else {
-                nodes(194);
+                nodes(215);
                 if (mixView == View::Sends) {
-                    slider(245, 0, 2, "DELAY SEND", DelaySend + node());
-                    slider(245, 1, 2, "REVERB SEND", VerbSend + node());
+                    slider(266, 0, 2, "DELAY SEND", DelaySend + node());
+                    slider(266, 1, 2, "REVERB SEND", VerbSend + node());
                 } else {
-                    slider(245, 0, 2, "LEVEL", nodeId(1));
-                    slider(245, 1, 2, "MAIN", Level);
-                    choice(318, 0, 2, "MUTE", Mute + node(), -1);
-                    choice(318, 1, 2, "SOLO", Solo + node(), -1);
+                    slider(266, 0, 2, "LEVEL", nodeId(1));
+                    slider(266, 1, 2, "MAIN", Level);
+                    choice(339, 0, 2, "MUTE", Mute + node(), -1);
+                    choice(339, 1, 2, "SOLO", Solo + node(), -1);
                 }
             }
             break;
         case Page::Fx:
-            tabs(143, {"FILTER", "DELAY", "REVERB", "OUTPUT"}, Action::Fx);
+            tabs(164, {"FILTER", "DELAY", "REVERB", "OUTPUT"}, Action::Fx);
             if (fxTab == 0) {
-                choice(197, 0, 3, "OFF", Filter, 0);
-                choice(197, 1, 3, "LOW PASS", Filter, 1);
-                choice(197, 2, 3, "HIGH PASS", Filter, 2);
-                slider(252, 0, 2, "CUTOFF", Cutoff);
-                slider(252, 1, 2, "MIX", Wet);
+                choice(218, 0, 3, "OFF", Filter, 0);
+                choice(218, 1, 3, "LOW PASS", Filter, 1);
+                choice(218, 2, 3, "HIGH PASS", Filter, 2);
+                slider(273, 0, 2, "CUTOFF", Cutoff);
+                slider(273, 1, 2, "MIX", Wet);
             }
             if (fxTab == 1) {
-                slider(197, 0, 3, "TIME", DelayMs);
-                slider(197, 1, 3, "FEEDBACK", Feedback);
-                slider(197, 2, 3, "RETURN", DelayReturn);
-                slider(264, 0, 2, "TONE", DelayTone);
-                slider(264, 1, 2, "CROSSFEED", Crossfeed);
+                slider(218, 0, 3, "TIME", DelayMs);
+                slider(218, 1, 3, "FEEDBACK", Feedback);
+                slider(218, 2, 3, "RETURN", DelayReturn);
+                slider(285, 0, 2, "TONE", DelayTone);
+                slider(285, 1, 2, "CROSSFEED", Crossfeed);
             }
             if (fxTab == 2) {
-                choice(196, 0, 2, "PLATE", VerbType, 0);
-                choice(196, 1, 2, "ROOM", VerbType, 1);
-                slider(246, 0, 3, "DECAY", Decay);
-                slider(246, 1, 3, "PRE-DELAY", PreMs);
-                slider(246, 2, 3, "RETURN", VerbReturn);
-                slider(314, 0, 2, "TONE", VerbTone);
-                slider(314, 1, 2, "WIDTH", VerbWidth);
+                choice(217, 0, 2, "PLATE", VerbType, 0);
+                choice(217, 1, 2, "ROOM", VerbType, 1);
+                slider(267, 0, 3, "DECAY", Decay);
+                slider(267, 1, 3, "PRE-DELAY", PreMs);
+                slider(267, 2, 3, "RETURN", VerbReturn);
+                slider(335, 0, 2, "TONE", VerbTone);
+                slider(335, 1, 2, "WIDTH", VerbWidth);
             }
-            if (fxTab == 3)
-                slider(200, 0, 3, "MAIN", Level);
+            if (fxTab == 3) {
+                slider(221, 0, 3, "MAIN", Level);
+                add(slot(left, right, 366, 49, 1, 3), "MAIN ONLY", Action::DawOutputs, 0, Style::Tab);
+                add(slot(left, right, 366, 49, 2, 3), "MAIN + NODES", Action::DawOutputs, 1, Style::Tab);
+            }
             break;
         }
     if (f.recording() && !clips)
-        add({right - 102, 101, right, 137}, "STOP REC", Action::Record);
+        add({right - 102, 113, right, 160}, "STOP REC", Action::Record);
+    const double clipWidth = 110 / scale;
     for (int i = 0; i < 5; ++i)
-        add(slot(left, right, 482, 49, i, 5),
+        add(i == 4 ? CRect{right - clipWidth, 403 / scale, right, 445 / scale}
+                   : slot(left, right - clipWidth - 4 / scale, 403 / scale, 42 / scale, i, 4),
             std::array<const char *, 5>{"▶ RUN", "STRIKE", "FRACTURE", "PANIC", "CONTROL CLIP"}[i],
             std::array<Action, 5>{Action::Run, Action::Strike, Action::Fracture, Action::Panic,
                                   Action::ClipPage}[i]);
@@ -1079,6 +1195,24 @@ void ThorSurface::rebuild() {
     }
     f.nodeTap.enable(view == View::Meters && meterPage != 2);
     f.outputTap.enable(view == View::Meters && meterPage != 1);
+    if (view == View::Shortcuts)
+        add({780,headerTop,930,headerBottom},"BACK",Action::View,int(matrix));
+    if (view == View::Daw) {
+        add({780,headerTop,930,headerBottom},"BACK",Action::View,int(matrix));
+        static constexpr const char *clock[] = {"TIME","1 BEAT","2 BEATS","4 BEATS","8 BEATS","16 BEATS"};
+        static constexpr const char *grid[] = {"NOW","BEAT","BAR"};
+        for (int i=0;i<5;++i) {
+            int n=f.daw[i];
+            add(slot(30,930,109,46,i,5),i==1 ? grid[n] : i==2 ? (n?"RESET":"RESUME") :
+                i==3 ? clock[n] : n ? "ON":"OFF", Action::DawOption,i,Style::Tab);
+        }
+        static constexpr const char *names[] = {"OFF","REGEN","DEPTH","RATE","ROTATE","CUTOFF",
+            "FILT MIX","DLY TIME","FEEDBK","DLY RTN","DECAY","REV RTN","MAIN"};
+        for (int i=0;i<8;++i) {
+            add(slot(30,930,202,238,i,8),"",Action::Param,int(MacroBase)+i,Style::Vertical);
+            add(slot(30,930,444,47,i,8),names[f.daw[i+5].load()],Action::DawOption,i+5,Style::Tab);
+        }
+    }
     if (view == View::Relay) {
         add({514, 9, 726, 57}, "TRAVEL", Action::Travel, 0, Style::Tab);
         add({749, 9, 928, 57}, "HOP", Action::Hop, 0, Style::Tab);
@@ -1087,10 +1221,10 @@ void ThorSurface::rebuild() {
     }
     if (view == View::Mixer || view == View::Sends) {
         bool sends = view == View::Sends;
-        add({470, 18, 618, 68}, sends ? "MIXER" : "SENDS", Action::View,
+        add({468, headerTop, 618, headerBottom}, sends ? "MIXER" : "SENDS", Action::View,
             int(sends ? View::Mixer : View::Sends));
-        add({626, 18, 773, 68}, "PAN", Action::View, int(View::Pan));
-        add({781, 18, 929, 68}, "BACK", Action::View, int(matrix));
+        add({624, headerTop, 774, headerBottom}, "PAN", Action::View, int(View::Pan));
+        add({780, headerTop, 930, headerBottom}, "BACK", Action::View, int(matrix));
         int count = 9;
         for (int i = 0; i < count; ++i) {
             CRect col{30. + 100 * i, 78, 125. + 100 * i, 522};
@@ -1116,35 +1250,35 @@ void ThorSurface::rebuild() {
 void ThorSurface::buildBay() {
     int base = bay::slot(node(), insertSlot), kind = shownEffect = val(base);
     if (chooser) {
-        add(slot(left, right, 145, 40, 0, 3), "BACK", Action::ChooseKind);
+        add(slot(left, right, 166, 40, 0, 3), "BACK", Action::ChooseKind);
         constexpr int order[] = {1, 2, 4, 3, 9, 8, 5, 6, 7, 10, 11, 0};
         for (int i = 0; i < 12; ++i)
-            add(slot(left, right, 195 + 52 * (i / 3), 46, i % 3, 3), bay::names[order[i]], Action::BayKind,
+            add(slot(left, right, 216 + 52 * (i / 3), 46, i % 3, 3), bay::names[order[i]], Action::BayKind,
                 order[i]);
         return;
     }
-    nodes(145);
+    nodes(166);
     if (wireDest >= 0) {
         int id = bay::wire(wireDest);
-        choice(201, 0, 3, "ADD", id + 2, 0);
-        choice(201, 1, 3, "REPLACE", id + 2, 1);
-        add(slot(left, right, 201, 43, 2, 3), "UNPATCH", Action::Unpatch);
-        slider(256, 0, 1, "CABLE LEVEL", id + 1);
+        choice(222, 0, 3, "ADD", id + 2, 0);
+        choice(222, 1, 3, "REPLACE", id + 2, 1);
+        add(slot(left, right, 222, 43, 2, 3), "UNPATCH", Action::Unpatch);
+        slider(277, 0, 1, "CABLE LEVEL", id + 1);
         return;
     }
     for (int s = 0; s < 3; ++s)
-        add(slot(left, right, 198, 41, s, 5), std::string("SLOT ") + char('A' + s), Action::BaySlot,
+        add(slot(left, right, 219, 41, s, 5), std::string("SLOT ") + char('A' + s), Action::BaySlot,
             node() * 3 + s, Style::Tab);
-    add(slot(left, right, 198, 41, 3, 5), "CHANGE", Action::ChooseKind);
-    choice(198, 4, 5, "BYPASS", base + 1, -1);
+    add(slot(left, right, 219, 41, 3, 5), "CHANGE", Action::ChooseKind);
+    choice(219, 4, 5, "BYPASS", base + 1, -1);
     int field = kind ? bay::field(node(), insertSlot, kind) : 0, count = bay::count[kind];
-    int first = 0, y = 251;
+    int first = 0, y = 272;
     if (kind >= 10) {
         if (kind == 10)
-            tabs(249, {"GRAIN", "SOURCE"}, Action::GrainPage);
+            tabs(270, {"GRAIN", "SOURCE"}, Action::GrainPage);
         else
-            tabs(249, {"PULSE", "PATTERN"}, Action::GrainPage);
-        y = 299;
+            tabs(270, {"PULSE", "PATTERN"}, Action::GrainPage);
+        y = 320;
         first = grainPage * 4;
         count = 4;
     }
@@ -1166,15 +1300,15 @@ static int bayJackAt(CPoint p) {
     return -1;
 }
 void ThorSurface::drawBay(CDrawContext *c) {
-    label(c, {23, 54, 210, 84}, "ENGINE OUT", dim, 13);
+    label(c, {23, 54, 210, 84}, "ENGINE OUT", dim, 11);
     for (int s = 0; s < 3; ++s)
-        label(c, {249. + 214 * s, 54, 399. + 214 * s, 84}, std::string("SLOT ") + char('A' + s), dim, 13,
+        label(c, {249. + 214 * s, 54, 399. + 214 * s, 84}, std::string("SLOT ") + char('A' + s), dim, 11,
               kCenterText);
-    label(c, {813, 54, 904, 84}, "RETURN", dim, 13, kCenterText);
+    label(c, {813, 54, 904, 84}, "RETURN", dim, 11, kCenterText);
     for (int n = 0; n < 8; ++n) {
         auto p = bayJackPoint(4 * n);
         label(c, {23, p.y - 17, 198, p.y + 17},
-              number(n + 1) + " " + engines[val(NodeOffset + n * NodeStride)], n == node() ? hit : text, 16);
+              number(n + 1) + " " + engines[val(NodeOffset + n * NodeStride)], n == node() ? hit : text, 14);
         line(c, p.x, p.y, p.x + 642, p.y, rule);
     }
     for (int j = 0; j < 32; ++j) {
@@ -1243,7 +1377,7 @@ void ThorSurface::drawBay(CDrawContext *c) {
     else
         prompt = "N" + number(node() + 1) + " · SLOT " + char('A' + insertSlot) +
                  (helpers ? "   TAP MODULE TO EDIT   /   TAP TWO JACKS TO PATCH" : "");
-    label(c, {18, 491, 942, 533}, prompt, dim, 14);
+    label(c, {18, 491, 942, 533}, prompt, dim, 12);
 }
 void ThorSurface::jack(int j) {
     if (j < 0)
@@ -1428,7 +1562,7 @@ void ThorSurface::beginName(int mode, int slotId) {
     view = View::Name;
     CRect rect{25 * scale, 119 * scale, 924 * scale, 182 * scale};
     nameEdit = new CTextEdit(rect, nullptr, -1, title.c_str());
-    nameEdit->setFont(fonts[17]);
+    nameEdit->setFont(fonts.get(16));
     nameEdit->setBackColor(panel);
     nameEdit->setFontColor(text);
     nameEdit->setFrameColor(rule);
@@ -1443,7 +1577,7 @@ void ThorSurface::saveFile(bool saveAs) {
         f.saveProjectFile(f.projectFile);
 }
 void ThorSurface::buildAuthor() {
-    add({789, 10, 932, 61},
+    add({780, headerTop, 930, headerBottom},
         view == View::Name || view == View::Delete ? "CANCEL"
         : view == View::Arrangement                ? "CLOSE VIEW"
                                                    : "BACK",
@@ -1452,7 +1586,7 @@ void ThorSurface::buildAuthor() {
     if (view == View::Arrangement) {
         editStep = std::clamp(editStep, 0, std::max(0, q.length - 1));
         stepPage = std::clamp(stepPage, 0, std::max(0, q.length - 1) / 5);
-        add({461, 7, 779, 68}, "STEP RATE", Action::Param, rateDial, Style::Fader);
+        add({461, 7, 773, 68}, "STEP RATE", Action::Param, rateDial, Style::Fader);
         add({25, 76, 201, 118}, "ADD SCENE", Action::SeqAdd);
         add({210, 76, 400, 118}, "REMOVE STEP", Action::SeqRemove);
         for (int i = 0; i < 4; ++i)
@@ -1510,7 +1644,7 @@ void ThorSurface::buildAuthor() {
     }
 }
 void ThorSurface::buildCopy() {
-    add({790, 10, 931, 60}, "DONE", Action::Cancel);
+    add({780, headerTop, 930, headerBottom}, "DONE", Action::Cancel);
     for (int i = 0; i < 8; ++i) {
         add(slot(25, 931, 138, 63, i, 8), number(i + 1), Action::Paste, i);
         add(slot(25, 931, 282, 63, i, 8), number(i + 1), Action::Paste, i, Style::Button, 1);
@@ -1707,30 +1841,30 @@ void ThorSurface::authorAction(const Control &a) {
 }
 
 void ThorSurface::buildSound() {
-    add({792, 10, 933, 64}, "BACK", Action::View, int(matrix));
+    add({780, headerTop, 930, headerBottom}, "BACK", Action::View, int(matrix));
     if (view == View::Sound && f.recording())
-        add({490, 10, 634, 64}, "STOP REC", Action::Record);
+        add({468, headerTop, 618, headerBottom}, "STOP REC", Action::Record);
     if (view == View::Sound)
-        add({641, 10, 785, 64}, "CONTROL CLIP", Action::ClipPage);
+        add({624, headerTop, 774, headerBottom}, "CONTROL CLIP", Action::ClipPage);
     if (view == View::Browser) {
         for (int i = 0; i < 3; ++i)
-            add(slot(25, 933, 76, 41, i, 3), families[i], Action::Family, i, Style::Tab);
+            add(slot(30, 930, 80, 41, i, 3), families[i], Action::Family, i, Style::Tab);
         int row = 0;
         for (int k = 0; k < 12; ++k)
             if (familyOf[k] == family) {
-                add({25, 125. + row * 52, 933, 173. + row * 52}, engines[k], Action::Candidate, k,
+                add({30, 125. + row * 52, 930, 173. + row * 52}, engines[k], Action::Candidate, k,
                     Style::List);
                 ++row;
             }
-        add(slot(25, 933, 475, 50, 0, 2), "LOAD", Action::Load);
-        add(slot(25, 933, 475, 50, 1, 2), "COPY TO…", Action::SoundCopy);
+        add(slot(30, 930, 472, 50, 0, 2), "LOAD", Action::Load);
+        add(slot(30, 930, 472, 50, 1, 2), "COPY TO…", Action::SoundCopy);
         return;
     }
     int k = shownKind = val(nodeId(0));
     shownLink = independent();
     double y = 81;
     auto field = [&](int col, const char *name, int id) {
-        add(slot(25, 933, y, 90, col, 4), name, Action::Param, id, Style::Fader);
+        add(slot(30, 930, y, 90, col, 4), name, Action::Param, id, Style::Fader);
     };
     for (int i = 0; i < 4; ++i) {
         if (i == 2 && shownLink && (k == 2 || k == 3))
@@ -1741,11 +1875,11 @@ void ThorSurface::buildSound() {
     if (k >= 1 && k <= 3) {
         int link = detail(node(), k == 1 ? FissureFree : ShiftFree);
         for (int i = 0; i < 2; ++i)
-            add(slot(25, 933, y, 42, i, 4), i ? "INDEPENDENT" : "LINKED", Action::Choice, link, Style::Button,
+            add(slot(30, 930, y, 42, i, 4), i ? "INDEPENDENT" : "LINKED", Action::Choice, link, Style::Button,
                 i);
         if (k == 1 && shownLink)
             for (int i = 0; i < 2; ++i)
-                add(slot(25, 933, y, 42, i + 2, 4), i ? "PLATE" : "HINGE", Action::Choice,
+                add(slot(30, 930, y, 42, i + 2, 4), i ? "PLATE" : "HINGE", Action::Choice,
                     detail(node(), BodyType), Style::Button, i);
         y += 50;
         if (shownLink) {
@@ -1776,13 +1910,13 @@ void ThorSurface::buildSound() {
     for (int i = 0; i < extra.second; ++i)
         field(i, extraNames[extra.first + i], extraControl(node(), extra.first + i));
     if (std::none_of(controls.begin(), controls.end(), [&](const Control &a) {
-            return a.box.left < 958 && a.action == Action::Param && a.arg == selectedField;
+            return a.box.left < split && a.action == Action::Param && a.arg == selectedField;
         }))
         selectedField = nodeId(1);
-    add(slot(25, 933, 475, 50, 2, 4), "RESET", Action::ResetSound);
-    add(slot(25, 933, 475, 50, 3, 4), "COPY TO…", Action::SoundCopy);
-    add(slot(25, 933, 475, 50, 0, 4), "PLAY / PAUSE", Action::Run);
-    add(slot(25, 933, 475, 50, 1, 4), "STRIKE", Action::Strike);
+    add(slot(30, 930, 472, 50, 2, 4), "RESET", Action::ResetSound);
+    add(slot(30, 930, 472, 50, 3, 4), "COPY TO…", Action::SoundCopy);
+    add(slot(30, 930, 472, 50, 0, 4), "PLAY / PAUSE", Action::Run);
+    add(slot(30, 930, 472, 50, 1, 4), "STRIKE", Action::Strike);
 }
 bool ThorSurface::selected(const Control &a) const {
     switch (a.action) {
@@ -1849,6 +1983,10 @@ bool ThorSurface::selected(const Control &a) const {
         return f.current().slot == -2;
     case Action::Fx:
         return a.arg == fxTab;
+    case Action::DawOption:
+        return f.daw[a.arg] != 0;
+    case Action::DawOutputs:
+        return a.arg == int(f.nodeOutputs.load());
     case Action::Meter:
         return a.arg == meterPage;
     default:
@@ -1856,7 +1994,7 @@ bool ThorSurface::selected(const Control &a) const {
     }
 }
 std::string ThorSurface::displayAt(int id, int v) const {
-    if (id == variationDial)
+    if (isMacro(id) || id == variationDial)
         return number(v) + "%";
     if (id == rateDial)
         return decimal(imported->sequence.hertz, "%.3f Hz");
@@ -1968,34 +2106,28 @@ void ThorSurface::drawControl(CDrawContext *c, const Control &a) {
             double reach = a.title.empty() ? 13. : 9.;
             line(c, x - reach, y, x + reach, y, text, 2);
             label(c, {r.left, bottom + 8, r.right, showBase ? r.bottom - 14 : r.bottom}, display(id),
-                  showBase ? liveText : text, 14, kCenterText);
+                  showBase ? liveText : text, 12, kCenterText);
             if (showBase)
                 label(c, {r.left, r.bottom - 15, r.right, r.bottom}, "B " + displayAt(id, f.value(id)), dim,
-                      11, kCenterText);
+                      10, kCenterText);
             return;
         }
         fill(c, r, disabled(a) ? back : panel);
-        edge(c, r, view == View::Sound && r.left < left && selectedField == id ? hit : rule, .8);
-        label(c, {r.left + 8, r.top + 2, r.right - 8, r.top + 23}, a.title, dim, 13);
+        edge(c, r, view == View::Sound && r.left < split && selectedField == id ? hit : rule, .8);
+        const double top = r.top + std::max(0., (r.getHeight() - 60 / scale) * .5);
+        label(c, {r.left + 9, top, r.right - 9, top + 14 / scale}, a.title, dim, 11);
         auto reading = display(id);
         if (showBase)
             reading += " / BASE " + displayAt(id, f.value(id));
-        int size = 17;
-        while (showBase && size > 9) {
-            c->setFont(fonts[size]);
-            if (c->getStringWidth(reading.c_str()) <= r.getWidth() - 16)
-                break;
-            --size;
-        }
-        label(c, {r.left + 8, r.top + (a.title.empty() ? 1 : 19), r.right - 8, r.bottom - 13}, reading,
-              disabled(a) ? dim
-              : showBase  ? liveText
-                          : text,
-              size);
-        double x0 = r.left + 9, x1 = r.right - 9, x = x0 + t * (x1 - x0), y = r.bottom - 10;
+        const double valueTop = a.title.empty() ? r.top : top + 14 / scale;
+        label(c, {r.left + 9, valueTop, r.right - 9, std::min(r.bottom - 15, valueTop + 20 / scale)},
+              reading, disabled(a) ? dim : showBase ? liveText : text, 16);
+        double x0 = r.left + 9, x1 = r.right - 9, x = x0 + t * (x1 - x0),
+               y = r.bottom - std::min(14 / scale, r.getHeight() * .18);
         line(c, x0, y, x1, y, rule, 1.4);
         line(c, x0, y, x, y, disabled(a) ? rule : hit, 1.5);
-        line(c, x, y - 7, x, y + 7, disabled(a) ? dim : hit, 3);
+        double half = std::min(9.5 / scale, r.getHeight() * .13);
+        line(c, x, y - half, x, y + half, disabled(a) ? dim : hit, 4 / scale);
         return;
     }
     bool on = selected(a);
@@ -2003,21 +2135,8 @@ void ThorSurface::drawControl(CDrawContext *c, const Control &a) {
     if (a.action == Action::HelperText) {
         fill(c, r, panel);
         edge(c, r, rule, .9);
-        label(c, r, helpers ? "HELPER TEXT ON" : "HELPER TEXT OFF", helpers ? hit : dim, 15, kCenterText);
+        label(c, r, helpers ? "HELPER TEXT ON" : "HELPER TEXT OFF", helpers ? hit : dim, 14, kCenterText, true);
         return;
-    }
-    if (a.style == Style::Scene || a.action == Action::LibrarySlot || a.action == Action::PickSlot || a.action == Action::SeqPick) {
-        c->setFont(fonts[14]);
-        const double available = r.getWidth() - 9;
-        if (c->getStringWidth(caption.c_str()) > available) {
-            do {
-                auto last = caption.size() - 1;
-                while (last && (static_cast<unsigned char>(caption[last]) & 0xc0) == 0x80)
-                    --last;
-                caption.resize(last);
-            } while (!caption.empty() && c->getStringWidth((caption + "…").c_str()) > available);
-            caption += "…";
-        }
     }
     if (a.action == Action::Travel)
         caption = val(RelayHops) ? "TRAVEL  " + number(val(RelayHops)) + (val(RelayHops) == 1 ? " HOP" : " HOPS") : "TRAVEL  LOCAL";
@@ -2035,24 +2154,24 @@ void ThorSurface::drawControl(CDrawContext *c, const Control &a) {
         caption = k ? bay::kinds[k] : "+";
     }
     if (a.action == Action::ClipPage && a.title == "CONTROL CLIP")
-        caption = clips           ? (a.box.left < left ? "EDIT CONTROLS" : "BACK")
+        caption = clips           ? (a.box.left < split ? "EDIT CONTROLS" : "BACK")
                   : f.recording() ? "BACK TO CLIP"
                                   : caption;
     bool enabled = !disabled(a);
     if (a.action == Action::SeqMark && f.current().sequence && f.playingStep == a.arg)
         caption = (f.running && !f.sequencePaused ? "▶ " : "Ⅱ ") + caption;
     if ((a.action == Action::Factory && a.arg >= 0) || a.action == Action::LibrarySlot || a.action == Action::PickSlot ||
-        (view == View::ManageScene && a.action != Action::Cancel && r.left < left)) {
+        (view == View::ManageScene && a.action != Action::Cancel && r.left < split)) {
         line(c, r.left, r.bottom - 1, r.right, r.bottom - 1, on ? hit : rule, on ? 2 : 1);
-        label(c, {r.left + 10, r.top, r.right - 8, r.bottom}, caption, on ? hit : text, 15);
+        label(c, {r.left + 10, r.top, r.right - 8, r.bottom}, caption, on ? hit : text, 14);
         return;
     }
     if (a.style == Style::List) {
         fill(c, r, on ? panel : back);
         line(c, r.left, r.bottom - 1, r.right, r.bottom - 1, on ? hit : rule, on ? 2 : 1);
-        label(c, {r.left + 10, r.top + 2, r.right - 9, r.top + 22}, caption, on ? hit : text, 15);
+        label(c, {r.left + 10, r.top + 2, r.right - 9, r.top + 22}, caption, on ? hit : text, 14);
         label(c, {r.left + 10, r.top + 22, r.right - 9, r.bottom - 2}, descriptions[a.arg], on ? hit : dim,
-              13);
+              12);
         return;
     }
     const bool stopRecording = a.action == Action::Record && f.recording();
@@ -2065,7 +2184,7 @@ void ThorSurface::drawControl(CDrawContext *c, const Control &a) {
         auto face = r;
         face.inset(0, 4);
         fill(c, face, alpha(colors[a.arg], on ? 224 : enabled ? 107 : 41));
-        label(c, face, caption, on ? back : enabled ? text : dim, 24, kCenterText, true);
+        label(c, face, caption, on ? back : enabled ? text : dim, 21, kCenterText, true);
         return;
     } else if (a.action == Action::BaySlot && a.style != Style::Tab) {
         fill(c, r, on ? active : panel);
@@ -2086,7 +2205,7 @@ void ThorSurface::drawControl(CDrawContext *c, const Control &a) {
         line(c, x0, y, x1, y, rule);
         line(c, x, y - 2, x, y + 2, hit);
     }
-    label(c, {r.left + 3, r.top, r.right - 3, r.bottom}, caption,
+    label(c, r, caption,
           stopRecording ? back
           : !enabled    ? dim
           : a.action == Action::Hop || a.action == Action::Travel ? pos
@@ -2094,15 +2213,17 @@ void ThorSurface::drawControl(CDrawContext *c, const Control &a) {
           : on          ? hit
           : (a.action == Action::Panic || (a.action == Action::Record && f.recording()))
               ? CColor{235, 130, 119, 255}
-              : text,
-          14, kCenterText, true);
+          : a.style == Style::Tab ? dim
+                                  : text,
+          a.action == Action::Choice && r.left < split && r.getWidth() < 50 ? 10 : 14,
+          kCenterText, true);
 }
 void ThorSurface::drawGrid(CDrawContext *c) {
     const double now = nowMs();
     for (int i = 0; i < 8; ++i) {
         double x = 52 + 59 * i, y = 40 + 59 * i;
-        label(c, {x, 5, x + 59, 36}, "S" + number(i + 1), i == route % 8 ? hit : dim, 15, kCenterText);
-        label(c, {5, y, 47, y + 59}, "D" + number(i + 1), i == node() ? hit : dim, 15, kCenterText);
+        label(c, {x, 5, x + 59, 36}, "S" + number(i + 1), i == route % 8 ? hit : dim, 13, kCenterText);
+        label(c, {5, y, 47, y + 59}, "D" + number(i + 1), i == node() ? hit : dim, 13, kCenterText);
     }
     for (int i = 0; i < 64; ++i) {
         auto r = cell(i);
@@ -2113,7 +2234,7 @@ void ThorSurface::drawGrid(CDrawContext *c) {
             auto inner = r;
             inner.inset(1, 1);
             fill(c, inner, alpha(polarity(v, mod), 12 + int(.47 * std::abs(v))));
-            label(c, r, sign(v), polarity(v, mod), 16, kCenterText);
+            label(c, r, sign(v), polarity(v, mod), 14, kCenterText);
             if (f.running) {
                 float live = f.meters[i];
                 line(c, r.left + 6, r.top + 44, r.left + 6 + 47 * std::min(1.f, std::abs(live)), r.top + 44,
@@ -2131,8 +2252,8 @@ void ThorSurface::drawWires(CDrawContext *c) {
     const double now = nowMs();
     if (!mod)
         f.scope.read(wave);
-    label(c, {31, 4, 142, 34}, "SOURCE", dim, 13);
-    label(c, {412, 4, 521, 34}, "DEST", dim, 13, kRightText);
+    label(c, {31, 4, 142, 34}, "SOURCE", dim, 11);
+    label(c, {412, 4, 521, 34}, "DEST", dim, 11, kRightText);
     for (int order = 0; order <= 64; ++order) {
         int i = order == 64 ? route : order;
         if (order != 64 && i == route)
@@ -2202,23 +2323,23 @@ void ThorSurface::drawWires(CDrawContext *c) {
             if (on)
                 fill(c, {x - 2, y - 2, x + 2, y + 2}, hit);
             label(c, {x + (end ? 11 : -39), y - 16, x + (end ? 38 : -12), y + 16}, number(i + 1),
-                  on ? hit : text, 16, kCenterText);
+                  on ? hit : text, 14, kCenterText);
         }
 }
 void ThorSurface::drawPad(CDrawContext *c) {
-    label(c, {566, 11, 741, 58}, "S" + number(route % 8 + 1) + " → D" + number(node() + 1), text, 21);
+    label(c, {566, 11, 741, 58}, "S" + number(route % 8 + 1) + " → D" + number(node() + 1), text, 17);
     line(c, 566, 60, 928, 60, rule);
     int g = val(target(false)), m = val(target(true));
     const std::string prefix = routePad ? "ROUTE " : "BRUSH ";
     for (int i = 0; i < 3; ++i) {
         double x = 566 + 127 * i;
         label(c, {x, 66, x + 121, 89}, i == 0 ? prefix + "GAIN" : i == 1 ? prefix + "MOD" : "ROUTE LIVE", dim,
-              12);
+              11);
         auto value =
             i == 0 ? sign(g) + "%"
                    : i == 1 ? sign(m) + "%"
                             : f.running ? sign(int(std::lround(float(f.meters[route]) * 100))) + "%" : "—";
-        label(c, {x, 89, x + 120, 119}, value, i == 0 ? polarity(g) : i == 1 ? polarity(m, true) : hit, 19);
+        label(c, {x, 89, x + 120, 119}, value, i == 0 ? polarity(g) : i == 1 ? polarity(m, true) : hit, 16);
     }
     fill(c, xy, plot);
     edge(c, xy, drag == Drag::XY ? hit : rule);
@@ -2234,20 +2355,20 @@ void ThorSurface::drawPad(CDrawContext *c) {
     c->drawEllipse({x - 5, y - 5, x + 5, y + 5}, kDrawFilledAndStroked);
     {
         CDrawContext::Transform rotate(*c, CGraphicsTransform().rotate(-90, {592, 278}));
-        label(c, {533, 266, 651, 290}, "MODULATION", dim, 12, kCenterText);
+        label(c, {533, 266, 651, 290}, "MODULATION", dim, 11, kCenterText);
     }
-    label(c, {580, 134, 601, 157}, "+", dim, 14, kCenterText);
-    label(c, {580, 398, 601, 420}, "−", dim, 14, kCenterText);
-    label(c, {606, 422, 625, 448}, "−", dim, 14);
-    label(c, {869, 422, 888, 448}, "+", dim, 14, kRightText);
-    label(c, {690, 422, 804, 448}, "GAIN", dim, 12, kCenterText);
+    label(c, {580, 134, 601, 157}, "+", dim, 12, kCenterText);
+    label(c, {580, 398, 601, 420}, "−", dim, 12, kCenterText);
+    label(c, {606, 422, 625, 448}, "−", dim, 12);
+    label(c, {869, 422, 888, 448}, "+", dim, 12, kRightText);
+    label(c, {690, 422, 804, 448}, "GAIN", dim, 11, kCenterText);
     line(c, 566, 460, 928, 460, rule);
     if (page == Page::Patch && patchTab == 2 && !clips && val(BusInsert) == 5) {
         double rest = std::clamp(val(ReactiveBus) * (.0425 / 7.), 0., 1.);
         double live = f.meters[ReactiveMeter].load();
         if (!f.running || live <= 0)
             live = rest;
-        label(c, {566, 466, 690, 498}, "REACTIVE PHASE", dim, 13);
+        label(c, {566, 466, 690, 498}, "REACTIVE PHASE", dim, 11);
         line(c, 690, 481, 928, 481, rule);
         double marker = 690 + 238 * rest;
         line(c, marker, 476, marker, 486, dim);
@@ -2259,15 +2380,15 @@ void ThorSurface::drawPad(CDrawContext *c) {
               view == View::Wires ? "DRAG PORT TO PATCH"
               : routePad          ? "DRAG CELL TO TRIM"
                                   : "DRAG CELLS TO PAINT",
-              text, 13);
+              text, 11);
     label(c, {566, 493, 930, 525},
           (routePad ? "BRUSH   " : "ROUTE   ") + sign(routePad ? bGain : val(route)) + "% GAIN   " +
               sign(routePad ? bMod : val(64 + route)) + "% MOD",
-          dim, 12);
+          dim, 11);
 }
 void ThorSurface::drawMix(CDrawContext *c) {
     bool sends = view == View::Sends;
-    label(c, {30, 16, 400, 72}, sends ? "SENDS   /   NODES" : "MIX   /   NODES", text, 19);
+    label(c, {30, headerTop, 400, headerBottom}, sends ? "SENDS   /   NODES" : "MIX   /   NODES", text, 16);
     line(c, 30, 76, 930, 76, rule);
     int count = 9;
     for (int i = 0; i < count; ++i) {
@@ -2275,7 +2396,7 @@ void ThorSurface::drawMix(CDrawContext *c) {
         fill(c, r, i == 8 ? panel : CColor{24, 28, 25, 255});
         line(c, r.left, 78, r.left, 522, rule, .75);
         label(c, {r.left, 91, r.right, 125}, i == 8 ? (sends ? "RETURNS" : "MAIN") : "N" + number(i + 1),
-              i == node() ? hit : text, 17, kCenterText);
+              i == node() ? hit : text, 15, kCenterText);
         int kind = i < 8 ? val(NodeOffset + i * NodeStride) : 0;
         if (sends) {
             for (int j = 0; j < 2; ++j)
@@ -2402,14 +2523,14 @@ void ThorSurface::drawAnalysis(CDrawContext *c) {
             if (x > x1 + .1)
                 continue;
             line(c, x, 106, x, 486, rule);
-            label(c, {x - 22, 77, x + 22, 104}, hz >= 1000 ? number(hz / 1000) + "k" : number(hz), dim, 11,
+            label(c, {x - 22, 77, x + 22, 104}, hz >= 1000 ? number(hz / 1000) + "k" : number(hz), dim, 10,
                   kCenterText);
         }
-        label(c, {762, 77, 850, 104}, "STRONGEST", dim, 12, kRightText);
-        label(c, {850, 77, 928, 104}, "dBFS", dim, 12, kRightText);
+        label(c, {762, 77, 850, 104}, "STRONGEST", dim, 11, kRightText);
+        label(c, {850, 77, 928, 104}, "dBFS", dim, 11, kRightText);
         for (int n = 0; n < 8; ++n) {
             double y = 108 + n * 47, bottom = y + 44;
-            label(c, {22, y, 61, bottom}, "N" + number(n + 1), n == node() ? hit : dim, 14);
+            label(c, {22, y, 61, bottom}, "N" + number(n + 1), n == node() ? hit : dim, 12);
             line(c, x0, bottom, x1, bottom, rule);
             CPoint prev{x0, bottom};
             for (int b = 0; b < Spectrum::Bands; ++b) {
@@ -2425,14 +2546,14 @@ void ThorSurface::drawAnalysis(CDrawContext *c) {
                     c->drawEllipse({x - 2, py - 2, x + 2, py + 2}, kDrawFilled);
                 }
             label(c, {756, y, 850, bottom}, peaks[0].hz ? number(int(std::lround(peaks[0].hz))) + " Hz" : "—",
-                  text, 13, kRightText);
-            label(c, {851, y, 928, bottom}, peaks[0].hz ? decimal(peaks[0].db, "%.1f") : "—", dim, 13,
+                  text, 11, kRightText);
+            label(c, {851, y, 928, bottom}, peaks[0].hz ? decimal(peaks[0].db, "%.1f") : "—", dim, 11,
                   kRightText);
         }
         label(c, {68, 494, 929, 533},
               "32 Hz – " + number(int(std::min(16000., f.analysisRate.load() * .5) / 1000)) +
                   " kHz    /    Up to 8 peaks per node    /    −84 to 0 dBFS",
-              dim, 12);
+              dim, 11);
         return;
     }
     fill(c, {68, 99, 610, 468}, plot);
@@ -2456,7 +2577,7 @@ void ThorSurface::drawAnalysis(CDrawContext *c) {
             continue;
         double x = 68 + 542 * t;
         line(c, x, 99, x, 468, alpha(dim, 42));
-        label(c, {x - 25, 471, x + 25, 500}, hz >= 1000 ? number(hz / 1000) + "k" : number(hz), dim, 12,
+        label(c, {x - 25, 471, x + 25, 500}, hz >= 1000 ? number(hz / 1000) + "k" : number(hz), dim, 11,
               kCenterText);
     }
     for (int i = 0; i < 128; ++i)
@@ -2464,7 +2585,7 @@ void ThorSurface::drawAnalysis(CDrawContext *c) {
     label(c, {400, 494, 447, 519}, "−84", dim, 10, kRightText);
     label(c, {584, 494, 644, 519}, "0 dBFS", dim, 10);
     constexpr double x = 785, y = 259, r = 132;
-    label(c, {650, 92, 920, 124}, "MID / SIDE", text, 12, kCenterText);
+    label(c, {650, 92, 920, 124}, "MID / SIDE", text, 11, kCenterText);
     fill(c, {x - r, y - r, x + r, y + r}, plot);
     const CPoint corners[] = {{x, y - r}, {x + r, y}, {x, y + r}, {x - r, y}};
     for (int i = 0; i < 4; ++i) {
@@ -2481,9 +2602,9 @@ void ThorSurface::drawAnalysis(CDrawContext *c) {
         CDrawContext::Transform image(*c, t);
         scopeImage->draw(c, {0, 0, StereoScope::Size, StereoScope::Size});
     }
-    label(c, {x - r / 2 - 31, y - r / 2 - 24, x - r / 2 - 6, y - r / 2 - 1}, "L", dim, 11, kRightText);
-    label(c, {x + r / 2 + 6, y - r / 2 - 24, x + r / 2 + 31, y - r / 2 - 1}, "R", dim, 11);
-    label(c, {672, 411, 925, 437}, "PEAK dBFS", dim, 11);
+    label(c, {x - r / 2 - 31, y - r / 2 - 24, x - r / 2 - 6, y - r / 2 - 1}, "L", dim, 10, kRightText);
+    label(c, {x + r / 2 + 6, y - r / 2 - 24, x + r / 2 + 31, y - r / 2 - 1}, "R", dim, 10);
+    label(c, {672, 411, 925, 437}, "PEAK dBFS", dim, 10);
     auto barX = [](float db) { return 672. + 198. * (60 + db) / 60; };
     constexpr CColor colors[] = {{80, 198, 94, 255}, {237, 206, 85, 255}, {237, 98, 93, 255}};
     constexpr float ends[] = {-12, -3, 0};
@@ -2491,7 +2612,7 @@ void ThorSurface::drawAnalysis(CDrawContext *c) {
         float amp = i ? rightPeak : leftPeak;
         float dbfs = 20 * std::log10(std::max(.00003162f, amp));
         double yy = 452. + 24 * i;
-        label(c, {637, yy - 11, 662, yy + 12}, i ? "R" : "L", text, 12, kRightText);
+        label(c, {637, yy - 11, 662, yy + 12}, i ? "R" : "L", text, 11, kRightText);
         fill(c, {672, yy - 5, 870, yy + 5}, panel);
         float lo = -60;
         for (int j = 0; j < 3 && dbfs > lo; ++j) {
@@ -2504,51 +2625,51 @@ void ThorSurface::drawAnalysis(CDrawContext *c) {
             if (i)
                 label(c, {xx - 17, 489, xx + 17, 511}, number(mark), dim, 10, kCenterText);
         }
-        label(c, {875, yy - 11, 925, yy + 12}, dbfs > -89.99 ? decimal(dbfs, "%.1f") : "−∞", text, 12,
+        label(c, {875, yy - 11, 925, yy + 12}, dbfs > -89.99 ? decimal(dbfs, "%.1f") : "−∞", text, 11,
               kRightText);
     }
     float gain = f.meters[AudioMeters + 1].load();
     double reduction = gain > 0 ? std::max(0., -20. * std::log10(double(gain))) : 0.;
-    label(c, {68, 502, 390, 533}, "LIMITER   " + decimal(reduction, "%.1f") + " dB reduction", dim, 14);
+    label(c, {68, 502, 390, 533}, "LIMITER   " + decimal(reduction, "%.1f") + " dB reduction", dim, 12);
 }
 void ThorSurface::drawMeters(CDrawContext *c) {
-    label(c, {30, 18, 336, 74}, "METERS", text, 19);
+    label(c, {30, 18, 336, 74}, "METERS", text, 16);
     if (meterPage) {
         drawAnalysis(c);
         return;
     }
     for (int tick : {-48, -24, -12, 0}) {
         double x = 240 + 620 * (tick + 60) / 60.;
-        label(c, {x - 20, 86, x + 20, 113}, number(tick), dim, 12, kCenterText);
+        label(c, {x - 20, 86, x + 20, 113}, number(tick), dim, 11, kCenterText);
         line(c, x, 119, x, 497, alpha(rule, 105));
     }
-    label(c, {865, 86, 932, 113}, "dBFS", dim, 13, kRightText);
+    label(c, {865, 86, 932, 113}, "dBFS", dim, 11, kRightText);
     for (int n = 0; n <= 8; ++n) {
         double y = 127 + 44 * n;
         double dbfs = levelDb[n];
         label(c, {30, y - 13, 78, y + 23}, n == 8 ? "OUT" : "N" + number(n + 1),
-              n == node() || n == 8 ? hit : text, 16);
+              n == node() || n == 8 ? hit : text, 14);
         label(c, {87, y - 13, 232, y + 23}, n == 8 ? "STEREO" : engines[val(NodeOffset + n * NodeStride)],
-              dim, 14);
+              dim, 12);
         fill(c, {240, y + 4, 860, y + 10}, panel);
         double width = 620 * std::clamp((dbfs + 60) / 60., 0., 1.);
         if (width > 0)
             fill(c, {240, y + 4, 240 + width, y + 10},
                  n == 8 || n == node() ? hit : CColor{139, 173, 150, 255});
-        label(c, {863, y - 13, 933, y + 23}, dbfs > -89.99 ? decimal(dbfs, "%.1f") : "−∞", dim, 14,
+        label(c, {863, y - 13, 933, y + 23}, dbfs > -89.99 ? decimal(dbfs, "%.1f") : "−∞", dim, 12,
               kRightText);
         if (n == 7)
             line(c, 30, y + 31, 929, y + 31, rule);
     }
 }
 void ThorSurface::drawRelay(CDrawContext *c) {
-    label(c, {25, 9, 493, 57}, "FRACTURE RELAY", text, 20);
+    label(c, {25, 9, 493, 57}, "FRACTURE RELAY", text, 16);
     for (int n = 0; n < 8; ++n) {
         double y = 97 + 52 * n;
         int arrival = int(std::round(f.meters[RelayLights + n]));
         bool held = relayNode == n || (f.relayHolds() & (1u << n));
         int ms = held ? f.relayLength(n) : std::abs(arrival);
-        label(c, {22, y - 18, 50, y + 18}, number(n + 1), ms ? (arrival < 0 ? neg : pos) : dim, 17);
+        label(c, {22, y - 18, 50, y + 18}, number(n + 1), ms ? (arrival < 0 ? neg : pos) : dim, 15);
         line(c, 160, y, 932, y, (f.relayHolds() & (1u << n)) ? pos : rule);
         for (int i = 0; i < 96; ++i) {
             double x = 160 + 772 * i / 95., h = 15 * relayTrace[n][(i + relayHead) % 96];
@@ -2562,20 +2683,20 @@ void ThorSurface::drawRelay(CDrawContext *c) {
                 line(c, x - 4, y - 4, x, y, neg, 2);
             double labelX = std::min(x + 7, 875.);
             label(c, {labelX, y - 26, labelX + 62, y - 4}, number(std::abs(ms)) + " ms",
-                  arrival < 0 ? neg : pos, 12);
+                  arrival < 0 ? neg : pos, 11);
         }
     }
-    label(c, {25, 490, 250, 534}, "TAP RESPONSE", dim, 13);
-    label(c, {160, 490, 226, 534}, "8 ms", dim, 13);
+    label(c, {25, 490, 250, 534}, "TAP RESPONSE", dim, 11);
+    label(c, {160, 490, 226, 534}, "8 ms", dim, 11);
     if (helpers)
         label(c, {280, 490, 858, 534},
               val(RelayHops) ? "HOLD TO LOOP  /  SHIFT-CLICK TO LATCH"
                              : "HOLD TO SUSTAIN  /  SHIFT-CLICK TO LATCH",
-              dim, 14, kCenterText);
-    label(c, {855, 490, 933, 534}, "240 ms", dim, 13, kRightText);
+              dim, 12, kCenterText);
+    label(c, {855, 490, 933, 534}, "240 ms", dim, 11, kRightText);
 }
 void ThorSurface::drawPan(CDrawContext *c) {
-    label(c, {569, 18, 925, 62}, "ROTATION  " + display(PanRotation), val(PanMode) ? hit : dim, 16,
+    label(c, {569, 18, 925, 62}, "ROTATION  " + display(PanRotation), val(PanMode) ? hit : dim, 14,
           kCenterText);
     line(c, panX - panRadius, panY, panX + panRadius, panY, rule);
     line(c, panX, panY - panRadius, panX, panY + panRadius, rule);
@@ -2590,7 +2711,7 @@ void ThorSurface::drawPan(CDrawContext *c) {
         line(c, origin.x, origin.y, x, 455,
              alpha(hit, 36 + int(std::lround(155 * (side ? balance : 1 - balance)))));
         line(c, x - 10, 448, x + 10, 448, dim);
-        label(c, {x - 19, 450, x + 19, 473}, side ? "R" : "L", text, 14, kCenterText);
+        label(c, {x - 19, 450, x + 19, 473}, side ? "R" : "L", text, 12, kCenterText);
     }
     for (int i = 0; i < Nodes; ++i) {
         auto p = panPoint(i);
@@ -2599,10 +2720,10 @@ void ThorSurface::drawPan(CDrawContext *c) {
         c->setFrameColor(i == selected ? hit : dim);
         c->setLineWidth(i == selected ? 1.3 : .8);
         c->drawEllipse(disk, kDrawFilledAndStroked);
-        label(c, disk, number(i + 1), i == pendingPan ? back : i == selected ? hit : text, 14, kCenterText);
+        label(c, disk, number(i + 1), i == pendingPan ? back : i == selected ? hit : text, 12, kCenterText);
     }
     if (helpers)
-        label(c, {566, 490, 928, 526}, "DRAG RING TO ROTATE  ·  DRAG NODE TO SWAP", dim, 13, kCenterText);
+        label(c, {566, 490, 928, 526}, "DRAG RING TO ROTATE  ·  DRAG NODE TO SWAP", dim, 11, kCenterText);
 }
 void ThorSurface::draw(CDrawContext *c) {
     refreshProject();
@@ -2619,9 +2740,27 @@ void ThorSurface::draw(CDrawContext *c) {
             drawPan(c);
         else
             drawPad(c);
-        label(c, {52, 509, 365, 539}, mod ? "MODULATION" : "GAIN", dim, 13);
+        label(c, {52, 509, 365, 539}, mod ? "MODULATION" : "GAIN", dim, 11);
         if (helpers && mod && wireSurface())
-            label(c, {215, 508, 530, 540}, "BRIGHTNESS = ROUTE STRENGTH", dim, 11, kRightText);
+            label(c, {215, 508, 530, 540}, "BRIGHTNESS = ROUTE STRENGTH", dim, 10, kRightText);
+    } else if (view == View::Shortcuts) {
+        label(c, {30,headerTop,460,headerBottom}, "KEYBOARD", text,16);
+        static const char *lines[][2] = {
+            {"M   MIXER","S   SENDS"}, {"I   INSERTS","F   FX"},
+            {"B   BROWSE SOUNDS","E   EDIT SOUND"}, {"L   SCENES","C   CONTROL CLIP"},
+            {"U   SETUP","D   DAW"}, {"1   GRID","2   WIRES"},
+            {"3   METERS","4   RELAY"}, {"K   KEYBOARD","ESC   BACK"}};
+        for (int i=0;i<8;++i) for (int col=0;col<2;++col)
+            label(c,slot(30,930,85+52*i,44,col,2),lines[i][col],text,16);
+    } else if (view == View::Daw) {
+        label(c, {30,headerTop,460,headerBottom}, "DAW", text,16);
+        static const char *titles[] = {"PROGRAM CH 1","LAUNCH","ON PLAY","CLIP CLOCK","FX OUTS"};
+        for (int i=0;i<5;++i) label(c,slot(30,930,76,29,i,5),titles[i],dim,13,kCenterText);
+        for (int i=0;i<8;++i) label(c,slot(30,930,169,29,i,8),"MACRO "+number(i+1),dim,13,kCenterText);
+        std::string status = f.clockReady ? "DAW CLOCK" : "FREE / STOPPED";
+        if (f.nextScene >= 0) status += "     NEXT SCENE "+number(f.nextScene+1);
+        if (f.nextClip >= 0) status += "     NEXT CLIP "+number(f.nextClip+1);
+        label(c,{30,498,930,530},status,dim,13);
     } else if (view == View::Meters)
         drawMeters(c);
     else if (view == View::Bay)
@@ -2629,16 +2768,19 @@ void ThorSurface::draw(CDrawContext *c) {
     else if (view == View::Relay)
         drawRelay(c);
     else if (view == View::Sound || view == View::Browser) {
-        label(c, {25, 9, f.recording() ? 482. : 620., 61},
+        label(c, {30, headerTop, f.recording() ? 463. : 619., headerBottom},
               (view == View::Browser ? "SOUND BROWSER   ·   N" : "N") + number(node() + 1) + "   ·   " +
                   engines[val(nodeId(0))],
-              text, 19);
+              text, 16);
+        line(c, 30, 76, 930, 76, rule);
         if (helpers)
-            label(c, {25, 436, 932, 468},
+            label(c, {30, 436, 930, 468},
                   view == View::Browser ? "SELECT A SOUND, THEN LOAD IT INTO THE NODE"
                                         : "SELECT A PARAMETER, THEN USE LEFT / RIGHT TO ADJUST",
-                  dim, 13);
+                  dim, 11);
     } else if (authorView()) {
+        if (view != View::Arrangement)
+            line(c, 30, 76, 930, 76, rule);
         const char *title = view == View::Arrangement ? "SEQUENCE"
                             : view == View::Library   ? "SCENE LIBRARY"
                             : view == View::Factory   ? "ADD FACTORY SCENES"
@@ -2648,17 +2790,17 @@ void ThorSurface::draw(CDrawContext *c) {
                             : nameMode == 2           ? "RENAME SCENE"
                                                       : "SAVE SCENE";
         if (view == View::ManageScene && imported->scenes.count(manageSlot))
-            label(c, {25, 10, 780, 66}, imported->scenes.at(manageSlot).name, text, 19);
+            label(c, {30, headerTop, 775, headerBottom}, imported->scenes.at(manageSlot).name, text, 16);
         else if (view == View::CopySound)
-            label(c, {25, 10, 780, 66}, "COPY TO   /   NODE " + number(copyNode + 1) + "   /   " + engines[copyKind], text, 19);
+            label(c, {30, headerTop, 775, headerBottom}, "COPY TO   /   NODE " + number(copyNode + 1) + "   /   " + engines[copyKind], text, 16);
         else
-            label(c, {25, 10, 454, 66}, title, text, 19);
+            label(c, {30, headerTop, 454, headerBottom}, title, text, 16);
         if (view == View::Arrangement) {
             const auto &q = imported->sequence;
-            label(c, {28, 189, 95, 222}, "STEP", dim, 12);
-            label(c, {117, 189, 466, 222}, "SCENE", dim, 12);
-            label(c, {478, 189, 680, 222}, "STEP FADE", dim, 12);
-            label(c, {724, 189, 910, 222}, "MOVE", dim, 12);
+            label(c, {28, 189, 95, 222}, "STEP", dim, 11);
+            label(c, {117, 189, 466, 222}, "SCENE", dim, 11);
+            label(c, {478, 189, 680, 222}, "STEP FADE", dim, 11);
+            label(c, {724, 189, 910, 222}, "MOVE", dim, 11);
             std::string state = !f.current().sequence ? "STOPPED" : f.sequencePaused ? "PAUSED" : "PLAY";
             int step = f.playingStep.load();
             if (f.current().sequence && step >= 0 && step < q.length) {
@@ -2667,31 +2809,29 @@ void ThorSurface::draw(CDrawContext *c) {
                 if (it != imported->scenes.end())
                     state += " · " + it->second.name;
             }
-            label(c, {407, 73, 928, 115}, state, dim, 14, kRightText);
+            label(c, {407, 73, 928, 115}, state, dim, 12, kRightText);
             if (!q.length)
-                label(c, {30, 243, 700, 289}, imported->scenes.empty() ? "Save a scene in Scenes, then choose Add Scene." : "Choose Add Scene to start the sequence.", dim, 15);
+                label(c, {30, 243, 700, 289}, imported->scenes.empty() ? "Save a scene in Scenes, then choose Add Scene." : "Choose Add Scene to start the sequence.", dim, 13);
         }
         if (view == View::CopySound) {
-            label(c, {25, 91, 928, 128}, "PASTE", dim, 15);
-            label(c, {25, 463, 931, 519}, pasteStatus, dim, 16);
-            label(c, {25, 233, 928, 269}, "PASTE WITH VARIATION", dim, 15);
+            label(c, {25, 91, 928, 128}, "PASTE", dim, 13);
+            label(c, {25, 463, 931, 519}, pasteStatus, dim, 14);
+            label(c, {25, 233, 928, 269}, "PASTE WITH VARIATION", dim, 13);
         }
         if (view == View::Library || view == View::PickScene) {
             auto it = imported->scenes.lower_bound(8 * scenePage);
             if (it == imported->scenes.end() || it->first >= 8 * (scenePage + 1))
-                label(c, {25, 82, 931, 144}, "No saved scenes on this page.", dim, 15);
+                label(c, {25, 82, 931, 144}, "No saved scenes on this page.", dim, 13);
             if (lastScenePage() > 0)
                 label(c, {145, 407, 811, 451}, number(scenePage + 1) + "/" + number(lastScenePage() + 1),
-                      dim, 15, kCenterText);
+                      dim, 13, kCenterText);
         }
         if (view == View::Delete && imported->scenes.count(manageSlot))
             label(c, {25, 130, 920, 195},
                   "Remove " + imported->scenes.at(manageSlot).name + ", its four clips and its sequence steps?",
-                  text, 15);
+                  text, 13);
     } else
         drawMix(c);
-    fill(c, {958, 0, 967, 540}, plot);
-    line(c, 967, 0, 967, 540, rule, .8);
     std::string title =
         clips ? "SC " + number(currentSlot() + 1) + " · " +
                     number(scene() ? int(std::distance(f.take().lanes.begin(),
@@ -2712,12 +2852,12 @@ void ThorSurface::draw(CDrawContext *c) {
         : routePad             ? "MATRIX / ROUTE"
                                : "MATRIX / BRUSH";
     label(c,
-          {left, 101,
+          {left, 113,
            (clips || page == Page::Patch || page == Page::Nodes || page == Page::Motion)
                ? left + 168
                : (f.recording() ? right - 106 : right),
-           138},
-          title, f.recording() && page != Page::Setup ? recordText : text, 15);
+           160},
+          title, f.recording() && page != Page::Setup ? recordText : text, 12);
     for (const auto &a : controls) {
         drawControl(c, a);
         if (pressed && sameButton(a, *pressed) && !disabled(a) && a.box.pointInside(mouse)) {
@@ -2730,19 +2870,27 @@ void ThorSurface::draw(CDrawContext *c) {
         edge(c, controls[keyboardControl].box, hit, 1.2);
     if (clips) {
         if (scene()) {
-            line(c, left, 350, right, 350, rule, 2);
+            line(c, left, 371, right, 371, rule, 2);
             if (int position = f.clipPosition(); position >= 0)
-                line(c, left, 350, left + (right - left) * position / ClipTicks, 350, hit, 3);
+                line(c, left, 371, left + (right - left) * position / ClipTicks, 371, hit, 3);
         } else
-            label(c, {left, 160, right, 230}, "Choose a scene to record a Control Clip", dim, 15);
+            label(c, {left, 181, right, 251}, "Choose a scene to record a Control Clip", dim, 13);
     } else if (page == Page::Nodes && view != View::Bay)
-        label(c, {left, 187, right, 232}, engines[val(nodeId(0))], text, 19);
+        label(c, {left, 212, right, 260}, engines[val(nodeId(0))], text, 16);
+    else if (page == Page::Setup && settingsOpen) {
+        label(c, {left, 286, right - 166, 316}, "PEAK  " + number(f.peakMicros.load()) +
+              " us    OVER BUDGET  " + number(f.overBudget.load()), dim, 12);
+        label(c, {left, 317, right - 166, 347}, "GESTURE OVERFLOW  " + number(f.lostGestures.load()), dim, 12);
+    }
     else if (page == Page::Setup && !settingsOpen && !f.projectFile.empty())
-        label(c, {left, 279, right, 328}, f.projectFile.filename().u8string(), dim, 15);
+        label(c, {left, 300, right, 349}, f.projectFile.filename().u8string(), dim, 13);
     else if (page == Page::Scenes)
-        label(c, {right - 53, 232, right, 254}, number(scenePage + 1) + " / " + number(lastScenePage() + 1),
-              dim, 15, kCenterText);
+        label(c, {right - 53, 253, right, 275}, number(scenePage + 1) + " / " + number(lastScenePage() + 1),
+              dim, 13, kCenterText);
     else if (page == Page::Fx && fxTab == 3) {
+        label(c, slot(left, right, 366, 49, 0, 3), "DAW OUTPUTS", dim, 12);
+        label(c, {left, 419, right, 448}, f.nodeOutputs ? "1–2  MAIN     3–10  NODES 1–8 (MONO)" : "1–2  MAIN (STEREO)",
+              dim, 12);
         const char *names[] = {"SAMPLE RATE", "AUDIO", "PEAK", "LIMITER", "BLOCK SIZE"};
         std::string readings[] = {
             decimal(f.hostRate.load() / 1000., "%.1f kHz"), f.running ? "RUNNING" : "PAUSED",
@@ -2752,15 +2900,16 @@ void ThorSurface::draw(CDrawContext *c) {
                     "%.1f dB"),
             number(f.lastBlock.load()) + " frames"};
         for (int i = 0; i < 5; ++i) {
-            auto r = slot(left, right, 200. + 70 * ((i + 1) / 3), 62, (i + 1) % 3, 3);
+            auto r = slot(left, right, 221. + 70 * ((i + 1) / 3), 62, (i + 1) % 3, 3);
             fill(c, r, panel);
             edge(c, r, rule, .8);
-            label(c, {r.left + 8, r.top + 2, r.right - 8, r.top + 23}, names[i], dim, 13);
+            label(c, {r.left + 8, r.top + 2, r.right - 8, r.top + 23}, names[i], dim, 11);
             label(c, {r.left + 8, r.top + 22, r.right - 8, r.bottom - 5}, readings[i], text, 16);
         }
     }
     std::string status =
-        f.running ? (f.manual() ? "AUDIO   ·   FREE RUN" : "AUDIO   ·   HOST PLAYING") : "STEREO   ·   READY";
+        f.running ? (f.manual() ? "AUDIO   ·   FREE RUN" : "AUDIO   ·   HOST PLAYING") :
+        (f.nodeOutputs ? "MAIN + NODES   ·   READY" : "STEREO   ·   READY");
     if (f.current().sequence) {
         const auto &score = imported->sequence;
         int step = f.playingStep.load();
@@ -2784,8 +2933,8 @@ void ThorSurface::draw(CDrawContext *c) {
             status += decimal(t.length * std::max(0, position) / (1000. * ClipTicks), "%.2f") + " / ";
         status += decimal(t.length * .001, "%.2f s");
     }
-    label(c, {left, 435, right, 476}, f.error.empty() ? status : f.error,
-          f.error.empty() ? (f.recording() ? recordText : dim) : pos, 13);
+    label(c, {left, 454, right, 480}, f.error.empty() ? status : f.error,
+          f.error.empty() ? (f.recording() ? recordText : dim) : pos, 12);
     setDirty(false);
 }
 void ThorSurface::activate(const Control &a) {
@@ -2957,7 +3106,19 @@ void ThorSurface::activate(const Control &a) {
         break;
     case Action::Settings:
         settingsOpen = !settingsOpen;
+        if (view == View::Daw || view == View::Shortcuts) view = matrix;
         helpers = showHelperText();
+        break;
+    case Action::DawOption:
+        f.daw[a.arg] = (f.daw[a.arg]+1) % (a.arg >= 5 ? 13 : a.arg == 1 ? 3 : a.arg == 3 ? 6 : 2);
+        f.notifyChange(false);
+        break;
+    case Action::DawOutputs:
+        if (f.nodeOutputs.exchange(a.arg != 0) != (a.arg != 0))
+            f.notifyChange(false);
+        break;
+    case Action::ResetReport:
+        f.clearReport();
         break;
     case Action::HelperText: {
         bool show = !showHelperText();
@@ -2980,7 +3141,7 @@ void ThorSurface::activate(const Control &a) {
         if (page == Page::Mix)
             view = mixView = View::Mixer;
         else if (view == View::Mixer || view == View::Sends || view == View::Pan || view == View::Browser ||
-                 view == View::Sound || view == View::Bay)
+                 view == View::Sound || view == View::Bay || view == View::Daw || view == View::Shortcuts)
             view = matrix;
         break;
     case Action::View:
@@ -3051,7 +3212,7 @@ void ThorSurface::activate(const Control &a) {
         undoBay.reset();
         emptySlot = imported->scenes.count(slot) ? -1 : slot;
         if (emptySlot < 0)
-            f.select(slot, -1, false);
+            f.requestLaunch(slot);
         break;
     }
     case Action::ScenePage:
@@ -3083,13 +3244,13 @@ void ThorSurface::activate(const Control &a) {
     case Action::Clip:
         confirmClear = false;
         if (scene())
-            f.selectClip(a.arg);
+            f.requestLaunch(f.takeKey().first, a.arg);
         break;
     case Action::EditClipControls:
         editClipControls();
         break;
     case Action::ClipPage:
-        if (clips && a.box.left < left) {
+        if (clips && a.box.left < split) {
             editClipControls();
             break;
         }
@@ -3174,9 +3335,9 @@ void ThorSurface::onMouseDownEvent(MouseDownEvent &e) {
                     invalid();
                     return;
                 }
-                if (view == View::Sound && a.box.left < 958)
+                if (view == View::Sound && a.box.left < split)
                     selectedField = a.arg;
-                relativeDrag = view == View::Sound && a.box.left < 958 && mouse.y < a.box.bottom - 23;
+                relativeDrag = view == View::Sound && a.box.left < split && mouse.y < a.box.bottom - 23;
                 if (a.style == Style::Vertical && view == View::Mixer && a.arg != Level) {
                     route = ((a.arg - NodeOffset) / NodeStride) * 8 + route % 8;
                     rebuild();
@@ -3220,7 +3381,7 @@ void ThorSurface::onMouseDownEvent(MouseDownEvent &e) {
             invalid();
             return;
         }
-    if (view == View::Bay && mouse.x < 958) {
+    if (view == View::Bay && mouse.x < split) {
         downJack = bayJackAt(mouse);
         if (downJack >= 0)
             drag = Drag::BayCable;
@@ -3234,7 +3395,7 @@ void ThorSurface::onMouseDownEvent(MouseDownEvent &e) {
         }
         return;
     }
-    if (authorView() || view == View::Sound || view == View::Browser || view == View::Bay)
+    if (view == View::Daw || view == View::Shortcuts || authorView() || view == View::Sound || view == View::Browser || view == View::Bay)
         return;
     if (view == View::Relay) {
         if (mouse.x >= 160 && mouse.x <= 932 && mouse.y >= 71 && mouse.y < 487) {

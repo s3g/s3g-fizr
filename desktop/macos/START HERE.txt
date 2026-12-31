@@ -29,6 +29,12 @@ FIRST SOUND AND RECALL  (about five minutes)
 • Use Setup → Load Project to open Examples/Hollow Exchange.fizr. Change a
   node or mixer value and save the DAW session. Close and reopen the session.
   Confirm the value is recalled and the instrument still makes sound.
+• To record nodes separately, open FX → Output and choose Main + Nodes.
+  Enable mono buses 3–10 in the DAW for nodes 1–8. Stereo Out stays on 1–2.
+  Monitor one route at a time. The Main limiter applies only to 1–2.
+• Click inside the editor and press K for keyboard shortcuts. Press D for
+  DAW timing and eight macros. Turn on FX Outs for Delay on 11–12 and
+  Reverb on 13–14. Main still includes both returns.
 • Use Setup → Save As to write a separate .fizr file. On another track load
   the CLAP and open that file. Check the sound and the value you edited.
 • If you have Thor, open your saved copy there, edit it, save a new copy and
@@ -53,3 +59,6 @@ Fresh install or upgrade / formats tested:
 Did Finder open the installer? Any approval prompt or scan error (exact text)?
 Did each format scan, open its editor and produce sound?
 Did the DAW session and the portable .fizr reopen with your edit?
+
+During testing, open Setup → Settings for audio timing and gesture counters.
+Use Reset Counters to start a new measurement while playing the project.

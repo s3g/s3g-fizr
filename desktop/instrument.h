@@ -1,9 +1,15 @@
 #pragma once
 #include "project.h"
+#include "daw_clock.h"
 #include <clap/clap.h>
 #include <filesystem>
 
 namespace desktop {
+constexpr unsigned MacroBase = 0x10000;
+constexpr bool isMacro(unsigned id) { return id >= MacroBase && id < MacroBase + 8; }
+constexpr int targets[] = {-1, fizr::Regen, fizr::Depth, fizr::Rate, fizr::PanRotation,
+                           fizr::Cutoff, fizr::Wet, fizr::DelayMs, fizr::Feedback, fizr::DelayReturn,
+                           fizr::Decay, fizr::VerbReturn, fizr::Level};
 constexpr int LegacyEditable = fizr::Level + 1;
 // Keep host IDs equal to Thor parameter IDs even when only selected banks are editable.
 constexpr int Editable = fizr::Parameters;
@@ -65,6 +71,7 @@ struct Snapshot {
     std::shared_ptr<const Project> project;
     fizr::Patch base{};
     fizr::ClipBank clips;
+    std::array<fizr::ClipBank, 4> alternate;
     std::shared_ptr<const fizr::SceneProgram> program;
     unsigned revision = 0, programRevision = 0, clipOwner = 0;
     int slot = -1, variant = -1;
@@ -79,6 +86,13 @@ class Instrument {
     clap_plugin_t plugin{};
     const clap_host_t *host;
     bool activate(double rate);
+    // Host preferences, deliberately absent from the portable project codec.
+    std::array<std::atomic<int>,21> daw{};
+    std::atomic<bool> clockReady{false};
+    std::atomic<int> nextScene{-1}, nextClip{-1};
+    void requestLaunch(int slot, int variant = -1);
+    void finishLaunch(); // editor thread only
+    void macro(int id, int value, unsigned rev);
     void deactivate();
     clap_process_status process(const clap_process_t &);
     void flush(const clap_input_events_t *, const clap_output_events_t *);
@@ -92,7 +106,7 @@ class Instrument {
         int gain, modulation, route;
         bool wires, trim, mod, routePad;
     } workspace{};
-    unsigned projectGeneration = 0;
+    unsigned projectGeneration = 0, launchGeneration = 0;
     int firstEmpty() const;
     enum class Store { Update, SaveAs, Duplicate };
     bool storeScene(int slot, std::string name, Store mode);
@@ -147,6 +161,7 @@ class Instrument {
     int clipPosition() const;
     void reseedIfRunning();
     std::atomic<int> routeFadeMs{80};
+    std::atomic<bool> nodeOutputs{false}; // DAW instance only, independent of the patch and scene.
     int playTick() const;
     void releaseRelay() {
         recordHold(latchedRelay);
@@ -159,6 +174,10 @@ class Instrument {
     void pause(bool panic);
     fizr::AnalysisWindows<fizr::Nodes> nodeTap;
     fizr::AnalysisTap outputTap;
+    // Peaks are callback wall times, independent of device/host XRUN reports.
+    std::atomic<unsigned> peakMicros{0}, overBudget{0}, lostGestures{0};
+    void clearReport() { peakMicros = 0; overBudget = 0; lostGestures = 0; }
+    unsigned editSerial() const { return edits.load(std::memory_order_acquire); }
     std::atomic<int> analysisRate{48000}, hostRate{48000}, lastBlock{0};
     bool manual() const { return audition.load(); }
     std::array<std::atomic<float>, fizr::Readout> meters{};
@@ -204,7 +223,8 @@ class Instrument {
     std::atomic<bool> rewindScore{false};
     unsigned programRevision = 0, audioProgramRevision = 0;
     TakeKey undoKey{-1, -1};
-    bool armed = false, newGesture = true, clipUpdatePending = false;
+    std::atomic<bool> armed{false};
+    bool newGesture = true, clipUpdatePending = false;
 
     unsigned clipVersion = 2, audioRevision = 0;
     unsigned nextClipOwner = 0, audioClipOwner = 0;
@@ -219,7 +239,7 @@ class Instrument {
     void event(const clap_event_header_t *, unsigned);
     void setValue(unsigned rev, int id, int value);
     void emit(const clap_output_events_t *);
-    void render(const clap_audio_buffer_t &, unsigned start, unsigned count, bool run);
+    void render(const clap_process_t &, unsigned start, unsigned count, bool run, bool nodes);
     std::array<Snapshot, 3> slots;
     int shown = 0, write = 0, read = 1;
     std::atomic<int> middle{2};
@@ -227,6 +247,9 @@ class Instrument {
     std::array<std::atomic<uint64_t>, Editable> values{};
     std::atomic<unsigned> relayMask{0};
     std::array<std::atomic<int>, fizr::Nodes> relayHits{};
+    std::array<std::atomic<unsigned>, (Editable + 31) / 32> dirty{};
+    fizr::Patch staged{};
+    bool fullSync = true;
     std::atomic<unsigned> edits{0}, strikes{0}, fractures{0};
     std::array<std::atomic<uint64_t>, Editable> audible{};
     std::atomic<unsigned> audibleRevision{0}, audibleEdits{0};
@@ -250,10 +273,21 @@ class Instrument {
     fizr::ScenePlayer player;
     fizr::Patch base{};
     bool appliedSnapshot = false, wasRunning = false;
+    DawClock clock;
+    int sceneOverride = -1;
+    std::atomic<uint64_t> launchAck{0};
+    void launch(int boundary);
+    void bindOverride(int slot, int variant);
+    bool sendReturns = false;
+    std::array<float,4> previousFx{}, nextFx{};
     unsigned telemetryFrames = 0;
     int rate = 48000;
     double ratio = 1, phase = 0;
     std::array<float, 2> previous{}, next{};
+    std::array<float, fizr::Nodes> previousNodes{}, nextNodes{};
+    static constexpr unsigned RenderFrames = 256;
+    std::array<float, RenderFrames * fizr::Nodes> nodeBlock{};
+    std::array<float, RenderFrames * 4> fxBlock{};
     bool primed = false;
 };
 extern const clap_plugin_gui_t gui;

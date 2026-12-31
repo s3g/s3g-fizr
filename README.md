@@ -1,45 +1,62 @@
 # s3g FIZR
 
-s3g FIZR is an eight-node stereo feedback instrument for the AYN Thor and for DAWs as a VST3 or CLAP plug-in. Use the signed
-matrix or animated wire view to patch circuits, Fissure, frequency shifters,
-ring modulators, pulse dividers, tuning receivers and spectral memory alongside engines for electrical interference and natural radio. Browse sounds by family and edit the selected node. Patch three insert effects per node in series, or cable between nodes’ effects. Record control gestures and arrange scenes in Hz. Save the performance as an editable `.fizr` project on Thor or in the plug-in.
+Patch eight sound generators into one another. Strike a node and listen as the
+feedback builds, breaks up and settles into a new tone. FIZR is a stereo feedback
+instrument for the **AYN Thor** and a **VST3 and CLAP plugin** for DAWs.
 
 [Illustrated manual](https://s3g.github.io/s3g-fizr/) ·
-[Manual source](docs/index.html)
+[Plugin 0.2.0](https://github.com/s3g/s3g-fizr/releases/tag/plugin-v0.2.0) ·
+[Thor APK 0.6.0](https://github.com/s3g/s3g-fizr/releases/tag/v0.6.0) ·
+[Project exchange](https://s3g.github.io/s3g-fizr/projects.html#exchange)
 
-Download the APK and optionally donate to support the project on [itch.io](https://s3g-dsp.itch.io/s3g-fizr).
+![FIZR plugin showing signal paths between eight nodes in Wires and the Patch controls on the right](docs/images/desktop-wires.webp)
 
-![s3g FIZR on the AYN Thor, with animated feedback wires beside the XY brush.](docs/images/wires.webp)
+## Play the network
 
-## Install on Thor
+1. Open **Scenes → Library → Factory**. Add **Hollow Exchange**, recall it and press **Run**. Select node 1 and press **Strike**. Listen for a new pitch as the return attenuates a sustained tone.
+2. Open **Wires** and drag from a source to a destination. Switch to **Grid** to paint the same connections with the XY brush. Try **Patch → Return → RPHAS → Depth** to change the response to level.
+3. Open **Nodes** to choose a sound. Try a circuit, frequency shifter, ring modulator, radio receiver or spectral memory. The [insert patchbay](https://s3g.github.io/s3g-fizr/nodes.html#inserts) has three slots per node. Patch effects in series or cable across nodes.
+4. In **Relay**, play a gap, repeat or reversed fragment. With **Travel** enabled, tap for one to three hops or hold a trace to keep the trigger moving.
 
-The Android app requires Android 9 or later and a 64-bit ARM device. On the Thor, the patch
-opens on the upper screen and the controls on the lower screen.
+Open **Mix → Pan** to rotate the stereo ring and **Mix → Sends** to feed the delay
+and reverb. **Pause** lets the tails decay. **Panic** clears them.
 
-Download the signed APK from the [Thor 0.6.0 release](https://github.com/s3g/s3g-fizr/releases/tag/v0.6.0) and open it on the Thor. The same page includes optional USB file-transfer tools. To build your own APK, follow the [build instructions](docs/building.md).
+Each of the seven [factory scenes](https://s3g.github.io/s3g-fizr/scenes.html#factory)
+includes an editable Control Clip. Choose one of four clips per scene, record a
+gesture and layer another on the next pass. Arrange scenes in a sequence with
+a rate in Hz and a fade for each step.
 
-## FIZR plug-in
+## FIZR plugin
 
-The [plug-in manual](docs/plugin.html) covers installation, MIDI, DAW transport and automation. [Download FIZR plugin 0.1.9 for macOS or the experimental Windows x64 build](https://github.com/s3g/s3g-fizr/releases/tag/plugin-v0.1.9). The macOS package includes a per-user installer for Apple silicon and Intel. Both platforms include VST3 and CLAP. Both plug-in formats read and write the same `.fizr` project files as Thor. Edit sounds and inserts, record Control Clips, and arrange scenes with individual fades on either instrument. Use **Setup → Save As** in the plug-in to take the project back to Thor.
+[Download VST3 and CLAP](https://github.com/s3g/s3g-fizr/releases/tag/plugin-v0.2.0)
+for macOS 11 or later on Apple silicon or Intel, or try the **experimental Windows x64**
+build. The Mac package includes a per-user installer.
 
-## Start playing
+- Insert FIZR as a stereo instrument. The plugin opens on **Hollow Exchange**. Press **Run** or start the DAW. MIDI notes 36–43 strike nodes 1–8.
+- Each instance has its own patch, clips, scenes and transport. Use **Setup → Save As** to take an editable `.fizr` project to Thor. Record a Control Clip for gestures you want to travel with the project.
+- The [plugin guide](https://s3g.github.io/s3g-fizr/plugin.html) covers installation, MIDI, transport and automation.
+- Press **K** for [keyboard navigation](https://s3g.github.io/s3g-fizr/plugin.html#keys) and **D** for [DAW settings](https://s3g.github.io/s3g-fizr/plugin.html#daw). Queue scenes and clips on the beat or bar, recall scenes by MIDI, sync clip lengths, automate eight macros and record stereo effects returns.
+- Choose [FX → Output → Main + Nodes](https://s3g.github.io/s3g-fizr/plugin.html#outputs) to keep the stereo mix on 1–2 and send nodes 1–8 to mono channels 3–10. Open [Setup → Settings](https://s3g.github.io/s3g-fizr/plugin.html#performance) to check audio performance.
 
-Press **RUN** or **Start** to seed the network. Set the XY brush and paint the
-matrix, or drag from a source to a destination in **WIRES**. On Thor, **L1** strikes the
-selected node and **R1** fractures it. **L2** switches between Meters and your last Grid or Wires surface, and **R2** switches D-pad focus between the matrix and the lower panel.
+## FIZR on Thor
 
-Tap **RELAY** to play a gap, a forward repeat or a reversed fragment on any node. With **TRAVEL** enabled, tap for one to three hops or hold the trace to keep the trigger traveling through the patch.
+[Download the signed APK and optional USB tools](https://github.com/s3g/s3g-fizr/releases/tag/v0.6.0)
+or download the APK and optionally donate on [itch.io](https://s3g-dsp.itch.io/s3g-fizr).
+The app requires Android 9 or later and a 64-bit ARM device.
 
-For a playable example, open **SCENES → LIBRARY → FACTORY**, add a scene, then recall it and press **RUN**. In **Hollow Exchange**, listen for the pitches that take over when a sustained tone is attenuated in the two-Circuit feedback loop. Open **PATCH → RETURN → RPHAS** and vary **DEPTH** to hear how the return responds to level. The seven [factory scenes](docs/scenes.html#factory) each include an editable Control Clip.
+<img src="docs/images/wires.webp" width="560" alt="FIZR on Thor with animated feedback wires and the XY brush">
 
-Open **MIX** for the eight strips and **MIX → PAN** to rotate the stereo ring.
-**MIX → SENDS** opens eight pairs of multitouch send faders and both returns on the upper screen.
-Set delay time in milliseconds under **FX → DELAY**, or choose Room or Plate under **FX → REVERB**.
-Pause lets the effects ring out. Panic clears them.
-**FX → FILTER** processes the dry mix and effect returns. Each scene has four selectable Control Clips with independent loop lengths. Open **CONTROL CLIP** to choose a slot, record gestures and see how many parameters it controls. On Thor, use **SETUP → FILES** to save a
-`.fizr` file and **SETUP → RECORD** to record a take. **FILES → WI-FI SHARE** displays the browser address and pairing code. **FILES → USB FINDER** mounts the linked FIZR folder on a Mac with [Mount FIZR.command](scripts/Mount%20FIZR.command).
-See [Web transfer](docs/projects.html#web-transfer).
+On Thor, the patch opens on the upper screen and the controls on the lower screen.
+**L1** strikes the selected node. **R1** fractures it. **L2** switches between
+Meters and the last Grid or Wires view. **R2** switches D-pad focus between
+the matrix and lower panel.
 
-## License
+Use **Setup → Files** for projects and **Setup → Record** for audio and video.
+[Wi-Fi Share](https://s3g.github.io/s3g-fizr/projects.html#web-transfer) displays a browser address
+and pairing code. **USB Finder** mounts the linked FIZR folder on a Mac with
+[Mount FIZR.command](scripts/Mount%20FIZR.command).
 
+## Source and credits
+
+[Build the Thor app](docs/building.md) · [Build and test the plugin](desktop/README.md#build-and-check) ·
 [BSD 3-Clause](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [Citation](CITATION.cff)

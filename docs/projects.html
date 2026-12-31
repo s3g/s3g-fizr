@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Projects and performances · s3g FIZR manual</title>
-    <meta name="description" content="Exchange .fizr projects between Thor and plug-in, save DAW sessions, and capture performances on Thor.">
+    <meta name="description" content="Exchange .fizr projects between Thor and plugin, save DAW sessions, and capture performances on Thor.">
     <link rel="stylesheet" href="assets/styles.css">
     <script src="assets/lightbox.js" defer></script>
   </head>
@@ -15,7 +15,7 @@
       <nav class="top-nav" aria-label="Manual chapters">
         <a href="index.html">Start</a>
         <a href="interface.html">Interface</a>
-        <a href="plugin.html">Plug-in</a>
+        <a href="plugin.html">Plugin</a>
         <a href="matrix.html">Matrix</a>
         <a href="nodes.html">Nodes</a>
         <a href="mix.html">Mix</a>
@@ -30,11 +30,11 @@
         <p class="lead">Use a <code>.fizr</code> file to move a performance from Thor to a DAW and back. It carries the patch and its gestures so you can continue editing on the other instrument.</p>
 
         <p>Projects store the working patch, named scenes, their sequence and control clips together in a <code>.fizr</code> file. Scene pages grow as you save. A project file can contain up to 16 MiB of patch and clip data. When you open a project from a single-clip build, each scene’s original recording appears in Clip 1. For an individual scene, use <strong>SCENES → LIBRARY</strong>.</p>
-        <h2 id="exchange">Move a project between Thor and the plug-in</h2>
+        <h2 id="exchange">Move a project between Thor and the plugin</h2>
         <ol>
-          <li><strong>Thor → DAW.</strong> On Thor, choose <strong>Setup → Files → Save Current</strong> or <strong>Save As</strong>. Copy the file from the linked <code>Projects</code> folder by USB, or download it with <a href="#web-transfer">Wi-Fi Share</a>. In the plug-in, choose <strong>Setup → Load Project</strong> and open that file.</li>
-          <li><strong>Keep scene edits.</strong> If you want a named scene to recall your changes, select <strong>Scenes → Update</strong> before saving the project. You can also save a working patch that differs from the stored scene. Inserts and cables, mixer settings, each scene’s four clips and selected clip, sequence order, step rate and scene fades travel in the file. Route Fade is a local preference on Thor and is saved in the DAW session for the plug-in.</li>
-          <li><strong>DAW → Thor.</strong> In the plug-in, use <strong>Setup → Save As</strong> for a new portable copy or <strong>Save Current</strong> to update the open file. Copy or upload it to Thor’s linked <code>Projects</code> folder. On Thor, choose <strong>Setup → Files → Load Project</strong>.</li>
+          <li><strong>Thor → DAW.</strong> On Thor, choose <strong>Setup → Files → Save Current</strong> or <strong>Save As</strong>. Copy the file from the linked <code>Projects</code> folder by USB, or download it with <a href="#web-transfer">Wi-Fi Share</a>. In the plugin, choose <strong>Setup → Load Project</strong> and open that file.</li>
+          <li><strong>Keep scene edits.</strong> If you want a named scene to recall your changes, select <strong>Scenes → Update</strong> before saving the project. Choose <strong>Scenes → Save As</strong> for a new scene slot. The working patch can also differ from the stored scene. Inserts and cables, mixer settings, each scene’s four clips and selected clip, sequence order, step rate and scene fades travel in the file. Route Fade is a local preference on Thor and is saved in the DAW session for the plugin.</li>
+          <li><strong>DAW → Thor.</strong> In the plugin, use <strong>Setup → Save As</strong> for a new portable copy or <strong>Save Current</strong> to update the open file. Copy or upload it to Thor’s linked <code>Projects</code> folder. On Thor, choose <strong>Setup → Files → Load Project</strong>.</li>
         </ol>
         <p>Saving the DAW session embeds a separate copy of the working project for each FIZR instance. After reopening a session, the first portable save asks for a filename. DAW MIDI tracks, host automation and rendered audio stay in the DAW. Record movements in a <a href="scenes.html#control-clips">Control Clip</a> to play them again on Thor.</p>
 
@@ -57,12 +57,12 @@
 
         <h2 id="save">Save and reopen on Thor</h2>
         <p><strong>LOAD PROJECT</strong> lists the <code>.fizr</code> projects in the linked folder. Find these controls under <strong>SETUP → FILES</strong>. The <strong>CURRENT</strong> line shows the file you opened or last saved.</p>
-        <p>For four Control Clips per scene on Android, use Thor 0.6.0 or later. The plug-in has its own version numbering.</p>
+        <p>For four Control Clips per scene on Android, use Thor 0.6.0 or later. The plugin has its own version numbering.</p>
         <p><strong>SAVE CURRENT</strong> updates that file. On the first save, it asks for a name. <strong>SAVE AS</strong> creates a separate named copy and makes it the current project.</p>
         <p>Keep the project file when moving between devices or changing APK signing keys. It contains the working patch, all scenes, the sequence, control clips, pan, and patch editing settings. Copy a <code>.fizr</code> file into <code>Projects</code> on the other device to open it there.</p>
 
         <h2 id="recording">Record a performance on Thor</h2>
-        <p>Use the following capture modes on the handheld. In the plug-in, record or render the stereo instrument track using your DAW.</p>
+        <p>Use the following capture modes on the handheld. In the plugin, record or render the stereo instrument track using your DAW.</p>
         <div class="table-scroll">
         <table class="parameter-table">
           <thead><tr><th scope="col">Mode</th><th scope="col">Recording</th></tr></thead>
@@ -95,7 +95,7 @@
       <nav class="toc" aria-label="On this page">
         <h2>On this page</h2>
         <ul>
-          <li><a href="#exchange">Thor ↔ plug-in</a></li>
+          <li><a href="#exchange">Thor ↔ plugin</a></li>
           <li><a href="#folder">Link a Thor folder</a></li>
           <li><a href="#save">Save and reopen on Thor</a></li>
           <li><a href="#recording">Record a performance</a></li>

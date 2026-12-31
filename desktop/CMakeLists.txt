@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.25)
 if(CMAKE_HOST_APPLE AND NOT DEFINED CMAKE_OSX_DEPLOYMENT_TARGET)
   set(CMAKE_OSX_DEPLOYMENT_TARGET 11.0 CACHE STRING "Minimum macOS version")
 endif()
-project(FIZRDesktop VERSION 0.1.9 LANGUAGES C CXX)
+project(FIZRDesktop VERSION 0.2.0 LANGUAGES C CXX)
 if(APPLE)
   enable_language(OBJC OBJCXX)
 endif()
@@ -71,7 +71,7 @@ make_clapfirst_plugins(TARGET_NAME fizr IMPL_TARGET fizr_plugin OUTPUT_NAME "s3g
   ENTRY_SOURCE entry.cpp BUNDLE_IDENTIFIER "com.s3g.fizr" BUNDLE_VERSION "${PROJECT_VERSION}"
   PLUGIN_FORMATS CLAP VST3 COPY_AFTER_BUILD FALSE WINDOWS_FOLDER_VST3 TRUE
   RESOURCE_DIRECTORY "${resources}" ASSET_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/plugins")
-
+include(vst3_outputs.cmake)
 
 if(APPLE)
   foreach(format IN ITEMS fizr_clap fizr_vst3)

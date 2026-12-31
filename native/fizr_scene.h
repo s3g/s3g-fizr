@@ -23,6 +23,11 @@ struct SceneProgram {
 class SceneMixer {
 public:
     void monitorNodes(AnalysisWindows<Nodes>* tap) noexcept { nodeTap_ = tap; }
+    void setClipPeriod(int frames) noexcept { clockPeriod_ = frames; }
+    void overrideClip(int slot, const ControlClip* clip) noexcept {
+        overrideSlot_ = slot;
+        override_ = clip;
+    }
     void useClips(const ClipBank& bank) noexcept { clips_ = &bank; }
 
     void prepare(int rate) noexcept {
@@ -150,7 +155,7 @@ public:
     int clipTick() const noexcept {
         const auto& deck = decks_[lead_];
         const auto* clip = clipFor(deck.slot);
-        return ControlClip::tick(deck.clipFrame, clip ? clip->frames(rate_) : defaultClipFrames(rate_));
+        return ControlClip::tick(deck.clipFrame, clockPeriod_ ? clockPeriod_ : clip ? clip->frames(rate_) : defaultClipFrames(rate_));
     }
 
     const Patch& controls() const noexcept { return decks_[lead_].engine.controls(); }
@@ -184,14 +189,19 @@ public:
         return current;
     }
 
-    void render(float* stereo, int frames, bool running, WireScope* scope = nullptr) noexcept {
+    // Optional interleaved mono feeds use the same post-strip, pre-pan signal as the node meters.
+    void render(float* stereo, int frames, bool running, WireScope* scope = nullptr,
+                float* nodes = nullptr, float* fx = nullptr) noexcept {
         while (frames > 0) {
+            float* mix = nodes ? nodes : (nodeTap_ ? nodeMix_.data() : nullptr);
             if (running) startQueued();
             if (soundingDecks() == 1 && decks_[lead_].remaining == 0) {
                 const int count = nodeTap_ ? std::min(frames, ScratchFrames) : frames;
                 decks_[lead_].render(stereo, count, running, scope, clipFor(decks_[lead_].slot), rate_,
-                        nodeTap_ ? nodeMix_.data() : nullptr);
-                if (nodeTap_) nodeTap_->write(nodeMix_.data(), count);
+                        mix, fx, clockPeriod_);
+                if (nodeTap_) nodeTap_->write(mix, count);
+                if (nodes) nodes += count * Nodes;
+                if (fx) fx += count * 4;
                 meterOutput(stereo, count);
                 stereo += 2 * count;
                 frames -= count;
@@ -207,9 +217,10 @@ public:
                 audible[i] = decks_[i].audible();
                 if (audible[i]) decks_[i].render(scratch_[i].data(), count, running,
                         i == lead_ ? scope : nullptr, clipFor(decks_[i].slot), rate_,
-                        nodeTap_ ? nodeScratch_[i].data() : nullptr);
+                        mix ? nodeScratch_[i].data() : nullptr, fx ? fxScratch_[i].data() : nullptr, clockPeriod_);
             }
-            if (nodeTap_) std::fill_n(nodeMix_.begin(), count * Nodes, 0.f);
+            if (mix) std::fill_n(mix, count * Nodes, 0.f);
+            if (fx) std::fill_n(fx, count * 4, 0.f);
             for (int i = 0; i < count; ++i) {
                 const double total = totalPower();
                 float left = 0, right = 0;
@@ -218,15 +229,18 @@ public:
                     const float gain = static_cast<float>(std::sqrt(decks_[j].power / total));
                     left += scratch_[j][2 * i] * gain;
                     right += scratch_[j][2 * i + 1] * gain;
-                    if (nodeTap_) {
-                        for (int n=0; n<Nodes; ++n) nodeMix_[i*Nodes+n] += nodeScratch_[j][i*Nodes+n] * gain;
+                    if (mix) {
+                        for (int n=0; n<Nodes; ++n) mix[i*Nodes+n] += nodeScratch_[j][i*Nodes+n] * gain;
                     }
+                    if (fx) for (int c=0;c<4;++c) fx[i*4+c] += fxScratch_[j][i*4+c] * gain;
                     if (running) decks_[j].advance();
                 }
                 stereo[2 * i] = left;
                 stereo[2 * i + 1] = right;
             }
-            if (nodeTap_) nodeTap_->write(nodeMix_.data(), count);
+            if (nodeTap_) nodeTap_->write(mix, count);
+            if (nodes) nodes += count * Nodes;
+            if (fx) fx += count * 4;
             meterOutput(stereo, count);
             stereo += 2 * count;
             frames -= count;
@@ -239,6 +253,7 @@ private:
         Engine engine;
         Patch base{};
         unsigned clipVersion = 0, liveHold = 0;
+        int lastPeriod = 0, lastOverride = 0;
         int slot = -1, clipVariant = 0, clipFrame = 0, clipCountdown = 0;
         bool needsClipUpdate = false, hadClip = false;
         double power = 0, target = 0, delta = 0;
@@ -254,7 +269,7 @@ private:
             needsClipUpdate = true;
         }
 
-        void render(float* stereo, int frames, bool running, WireScope* scope, const ControlClip* clip, int rate, float* nodeSamples) noexcept {
+        void render(float* stereo, int frames, bool running, WireScope* scope, const ControlClip* clip, int rate, float* nodeSamples, float* fx, int clockPeriod) noexcept {
             // A new performance clip starts at zero on every deck playing its scene.
             // Edits to the same clip keep their phase and the live engine keeps sounding.
             int variant = clip ? clip->variant() : 0;
@@ -262,23 +277,28 @@ private:
                 setClip(slot, true);
                 clipVariant = variant;
             }
+            const int period = clockPeriod ? clockPeriod : clip ? clip->frames(rate) : defaultClipFrames(rate);
+            if (lastPeriod && lastPeriod != period && (clockPeriod || lastOverride)) {
+                clipFrame = int(int64_t(clipFrame) * period / lastPeriod) % period;
+                clipCountdown = 0;
+            }
+            lastPeriod = period;
+            lastOverride = clockPeriod;
             const bool useClip = running && clip != nullptr && clip->active();
             if (!useClip) {
                 if (hadClip && running) {
                     engine.setPatch(base);
                     hadClip = false;
                 }
-                engine.render(stereo, frames, running, scope, nodeSamples);
+                engine.render(stereo, frames, running, scope, nodeSamples, fx);
                 // Empty four-second clips have no library entry. Their clock must
                 // still advance so the first recorded gesture keeps its position.
                 if (running && slot >= 0) {
-                    const int period = clip ? clip->frames(rate) : defaultClipFrames(rate);
                     clipFrame = (clipFrame + frames) % period;
                 }
                 return;
             }
 
-            const int period = clip->frames(rate);
             if (needsClipUpdate || clipVersion != clip->version()) {
                 clipVersion = clip->version();
                 clipFrame %= period;
@@ -306,8 +326,9 @@ private:
                     clipCountdown = std::min(64, period - clipFrame);
                 }
                 const int count = clip->playEvents(engine,clipFrame,period,std::min(frames,clipCountdown),heldOrigins);
-                engine.render(stereo, count, running, scope, nodeSamples);
+                engine.render(stereo, count, running, scope, nodeSamples, fx);
                 if (nodeSamples) nodeSamples += count * Nodes;
+                if (fx) fx += count * 4;
                 stereo += count * 2;
                 frames -= count;
                 clipCountdown -= count;
@@ -340,6 +361,7 @@ private:
     const ControlClip emptyClip_{};
 
     const ControlClip* clipFor(int slot) const noexcept {
+        if (slot >= 0 && slot == overrideSlot_) return override_ ? override_ : &emptyClip_;
         if (!clips_ || slot < 0) return nullptr;
         const auto entry = clips_->find(slot);
         return entry == clips_->end() ? &emptyClip_ : entry->second.get();
@@ -427,6 +449,9 @@ private:
     std::array<Deck, DeckCount> decks_;
     std::array<std::array<float, ScratchFrames * 2>, DeckCount> scratch_{};
     Patch queued_{};
+    std::array<std::array<float, ScratchFrames * 4>, DeckCount> fxScratch_{};
+    int clockPeriod_ = 0, overrideSlot_ = -1;
+    const ControlClip* override_ = nullptr;
     const ClipBank* clips_ = nullptr;
     uint64_t nextUse_ = 0;
     int rate_ = 48000, lead_ = 0, queuedSlot_ = -1, queuedFrames_ = -1, cutFrames_ = 96, handoffFrames_ = 192;
@@ -461,7 +486,8 @@ public:
         triggeredSlot_ = -1;
     }
 
-    void render(SceneMixer& mixer, float* stereo, int frames, float output, WireScope* scope = nullptr) noexcept {
+    void render(SceneMixer& mixer, float* stereo, int frames, float output, WireScope* scope = nullptr,
+                float* nodes = nullptr, float* fx = nullptr) noexcept {
         mixer.setOutput(output);
         while (frames > 0) {
             if (untilNext_ <= 0.) {
@@ -477,7 +503,9 @@ public:
             }
             const int available = static_cast<int>(std::ceil(untilNext_));
             const int count = std::min(frames, available);
-            mixer.render(stereo, count, true, scope);
+            mixer.render(stereo, count, true, scope, nodes, fx);
+            if (nodes) nodes += count * Nodes;
+            if (fx) fx += count * 4;
             stereo += count * 2;
             frames -= count;
             untilNext_ -= count;

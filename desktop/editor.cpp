@@ -5,6 +5,7 @@
 #include <cstring>
 #ifdef __APPLE__
 #include <CoreFoundation/CoreFoundation.h>
+#include <CoreGraphics/CoreGraphics.h>
 #include <dlfcn.h>
 #else
 #include "vstgui/lib/platform/win32/win32factory.h"
@@ -17,6 +18,22 @@ namespace {
 #ifdef __APPLE__
 constexpr auto api = CLAP_WINDOW_API_COCOA;
 CFBundleRef bundle = nullptr;
+CGFontRef faces[2]{};
+void loadFaces() {
+    for (int i = 0; i < 2; i++) {
+        auto url = CFBundleCopyResourceURL(
+                bundle, i ? CFSTR("IBMPlexMono-Medium") : CFSTR("IBMPlexMono-Regular"),
+                CFSTR("ttf"), CFSTR("Fonts"));
+        if (!url)
+            continue;
+        auto data = CGDataProviderCreateWithURL(url);
+        CFRelease(url);
+        if (data) {
+            faces[i] = CGFontCreateWithDataProvider(data);
+            CGDataProviderRelease(data);
+        }
+    }
+}
 #else
 constexpr auto api = CLAP_WINDOW_API_WIN32;
 #endif
@@ -40,6 +57,7 @@ bool acquire() {
     if (!bundle)
         return false;
     VSTGUI::init(bundle);
+    loadFaces();
 #else
     HMODULE mod = nullptr;
     if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
@@ -64,6 +82,11 @@ void release() {
         return;
     VSTGUI::exit();
 #ifdef __APPLE__
+    for (auto &face : faces) {
+        if (face)
+            CGFontRelease(face);
+        face = nullptr;
+    }
     CFRelease(bundle);
     bundle = nullptr;
 #endif
@@ -92,13 +115,10 @@ Editor *get(const clap_plugin_t *p) {
 bool supported(const clap_plugin_t *, const char *name, bool floating) {
     return name && !floating && std::strcmp(name, api) == 0;
 }
-bool size(uint32_t *w, uint32_t *h) {
-    double scale = std::clamp(std::min(double(*w) / W, double(*h) / H), .7, 3.);
-    *w = uint32_t(std::round(W * scale));
-    *h = uint32_t(std::round(H * scale));
-    return true;
-}
 } // namespace
+#ifdef __APPLE__
+CGFontRef fizrFace(bool medium) { return faces[medium ? 1 : 0]; }
+#endif
 void closeEditor(Instrument &f) {
     f.visible = false;
     f.captureWires = false;
@@ -135,10 +155,10 @@ const clap_plugin_gui_t gui = {
     },
     [](const clap_plugin_t *) { return true; },
     [](const clap_plugin_t *, clap_gui_resize_hints_t *r) {
-        *r = {true, true, true, W, H};
+        *r = {true, true, true, thorLayout::aspectWidth, thorLayout::aspectHeight};
         return true;
     },
-    [](const clap_plugin_t *, uint32_t *w, uint32_t *h) { return size(w, h); },
+    [](const clap_plugin_t *, uint32_t *w, uint32_t *h) { return thorLayout::fit(w, h); },
     [](const clap_plugin_t *p, uint32_t w, uint32_t h) {
         auto *e = get(p);
         if (!e || !w || !h)
@@ -146,7 +166,7 @@ const clap_plugin_gui_t gui = {
         e->w = w;
         e->h = h;
         e->frame->setSize(w, h);
-        double scale = std::min(double(w) / W, double(h) / H);
+        double scale = thorLayout::zoom(w, h);
         e->frame->setTransform(CGraphicsTransform().scale(scale, scale));
         e->frame->invalid();
         return true;

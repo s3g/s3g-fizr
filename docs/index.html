@@ -15,7 +15,7 @@
       <nav class="top-nav" aria-label="Manual chapters">
         <a href="index.html" aria-current="page">Start</a>
         <a href="interface.html">Interface</a>
-        <a href="plugin.html">Plug-in</a>
+        <a href="plugin.html">Plugin</a>
         <a href="matrix.html">Matrix</a>
         <a href="nodes.html">Nodes</a>
         <a href="mix.html">Mix</a>
@@ -28,9 +28,15 @@
       <main class="content" id="content">
         <h1 class="home-title">s3g FIZR</h1>
         <hr class="home-title-rule">
-        <p class="lead">s3g FIZR is an eight-node stereo feedback instrument for the AYN Thor and for DAWs as a VST3 or CLAP plug-in. Patch a matrix, strike a node, and record how its connections change. The same <code>.fizr</code> project plays on either instrument.</p>
-        <p>This edition covers Thor <strong>0.6.0</strong> and the <a href="https://github.com/s3g/s3g-fizr/releases/tag/plugin-v0.1.9">FIZR plug-in <strong>0.1.9</strong></a> for macOS and Windows x64 (experimental).</p>
+        <p class="lead">s3g FIZR is an eight-node stereo feedback instrument for the AYN Thor and for DAWs as a VST3 or CLAP plugin. Patch a matrix, strike a node, and record how its connections change. The same <code>.fizr</code> project plays on either instrument.</p>
         <p><a href="#install">Start on Thor</a> · <a href="plugin.html#install">Start in a DAW</a> · <a href="projects.html#exchange">Move a project between them</a></p>
+        <aside class="callout" aria-label="Manual version">
+          <p>This guide covers <a href="https://github.com/s3g/s3g-fizr/releases/tag/v0.6.0">Thor 0.6.0</a> and <a href="https://github.com/s3g/s3g-fizr/releases/tag/plugin-v0.2.0">plugin 0.2.0</a> for macOS and Windows x64 (experimental). The plugin includes <a href="plugin.html#outputs">eight mono node outputs</a>, <a href="plugin.html#editor">revised screen proportions</a> and <a href="plugin.html#performance">performance counters</a>.</p>
+        </aside>
+        <figure class="screen">
+          <a class="figure-link" href="images/desktop-wires.webp"><img src="images/desktop-wires.webp" width="2634" height="900" alt="Two feedback connections between nodes 1 and 2 in the FIZR plugin, with the XY brush and Patch controls beside them." decoding="async"></a>
+          <figcaption><a href="plugin.html#play">Start in the plugin</a>. Open Wires to see which nodes feed one another while you adjust the brush.</figcaption>
+        </figure>
         <div class="screen-pair">
           <figure class="screen">
           <a class="figure-link" href="images/grid.webp">
@@ -52,7 +58,7 @@
           <li>Open the APK on the Thor and follow the Android install prompts.</li>
           <li>Launch <strong>s3g FIZR</strong>. The Thor uses the upper display for the patch and the lower display for controls. On a single screen, the controls appear below the patch.</li>
         </ol>
-        <p>The APK requires 64-bit ARM and Android 9 or later. For macOS and Windows setup, see <a href="plugin.html#install">Install the plug-in</a>.</p>
+        <p>The APK requires 64-bit ARM and Android 9 or later. For macOS and Windows setup, see <a href="plugin.html#install">Install the plugin</a>.</p>
         <p>For a USB install, enable USB debugging and approve your computer on the Thor, then run the following from the directory containing the APK.</p>
         <pre><code>adb install -r s3g-fizr-0.6.0.apk</code></pre>
         <p><a href="https://developer.android.com/tools/releases/platform-tools">Android SDK Platform-Tools</a></p>
@@ -67,13 +73,13 @@
 
         <h2 id="manual">Manual</h2>
         <dl class="section-links">
-          <div><dt><a href="interface.html">Interface</a></dt><dd>Thor hardware controls, plug-in panel placement, and focus.</dd></div>
-          <div><dt><a href="plugin.html">Plug-in</a></dt><dd>Install VST3 or CLAP, strike nodes with MIDI, and use the DAW transport and automation.</dd></div>
+          <div><dt><a href="interface.html">Interface</a></dt><dd>Thor hardware controls, plugin panel placement, and focus.</dd></div>
+          <div><dt><a href="plugin.html">Plugin</a></dt><dd>Install VST3 or CLAP, strike nodes with MIDI, and use the DAW transport and automation.</dd></div>
           <div><dt><a href="matrix.html">Matrix</a></dt><dd>Paint and trim connections, read the wires, and modulate routes.</dd></div>
           <div><dt><a href="nodes.html">Nodes</a></dt><dd>Browse twelve node engines, from resonant circuits and natural radio to pulse division, carrier tracking and spectral memory.</dd></div>
           <div><dt><a href="mix.html">Mix</a></dt><dd>Mixer strips, the pan ring, delay and reverb sends, stereo filter and output metering.</dd></div>
           <div><dt><a href="scenes.html">Scenes</a></dt><dd>Live recall, sequence crossfades, and recorded control clips.</dd></div>
-          <div><dt><a href="projects.html">Projects</a></dt><dd>Exchange projects between the plug-in and Thor, save a DAW session, and capture performances.</dd></div>
+          <div><dt><a href="projects.html">Projects</a></dt><dd>Exchange projects between the plugin and Thor, save a DAW session, and capture performances.</dd></div>
         </dl>
         <nav class="chapter-nav" aria-label="Adjacent chapters">
           <span></span>

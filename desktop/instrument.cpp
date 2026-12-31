@@ -1,6 +1,10 @@
 #include "instrument.h"
 #include "thor_schema.h"
 #include <cstring>
+#include <chrono>
+#ifdef _MSC_VER
+#include <intrin.h>
+#endif
 #include <fstream>
 #include <random>
 #ifdef _WIN32
@@ -20,6 +24,8 @@ uint64_t token(unsigned revision, int value) { return uint64_t(revision) << 32 |
 int signedValue(uint64_t word) { return int(int32_t(uint32_t(word))); }
 } // namespace
 Instrument::Instrument(const clap_host_t *h) : host(h) {
+    for (auto &v : daw) v.store(0);
+    for (auto &word : dirty) word.store(0);
     for (auto &m : meters)
         m.store(0);
     for (auto &command : relayHits)
@@ -34,6 +40,8 @@ Instrument::Instrument(const clap_host_t *h) : host(h) {
 Instrument::~Instrument() { closeEditor(*this); }
 void Instrument::publish(std::shared_ptr<const Project> p, int slot, int variant, bool sequence,
                          const Patch &patch, bool liveEdit) {
+    nextScene = nextClip = -1;
+    launchAck = 0;
     Snapshot next;
     next.liveEdit = liveEdit;
     next.project = p;
@@ -60,11 +68,14 @@ void Instrument::exchangeSnapshot(Snapshot next) {
 void Instrument::composeClips(Snapshot &s) {
     int active = s.slot == -2 ? s.project->active : s.slot;
     s.clips.clear();
+    for (auto &bank : s.alternate) bank.clear();
+    for (const auto &[key, take] : modified)
+        s.alternate[key.second][key.first] = take.compile(key.second, ++clipVersion);
     for (const auto &[slot, scene] : s.project->scenes) {
         int variant = slot == active && s.variant >= 0 ? s.variant : scene.selected;
         auto found = modified.find({slot, variant});
         if (found != modified.end())
-            s.clips.emplace(slot, found->second.compile(variant, ++clipVersion));
+            s.clips.emplace(slot, s.alternate[variant].at(slot));
         else if (scene.clips[variant])
             s.clips.emplace(slot, scene.clips[variant]);
     }
@@ -78,6 +89,7 @@ void Instrument::publishClips() {
     const auto key = takeKey();
     Snapshot next = current();
     next.clips[key.first] = modified.at(key).compile(key.second, ++clipVersion);
+    next.alternate[key.second][key.first] = next.clips[key.first];
     exchangeSnapshot(std::move(next));
     notifyChange(false);
 }
@@ -324,7 +336,18 @@ void Instrument::toggleRelayHold(int n, int ms) {
     else
         releaseRelay();
 }
-int Instrument::value(int id) const { return signedValue(values[id].load()); }
+int Instrument::value(int id) const {
+    return isMacro(id) ? daw[13 + id - MacroBase].load() : signedValue(values[id].load());
+}
+void Instrument::macro(int id, int v, unsigned rev) {
+    int index = id - MacroBase;
+    daw[13 + index] = v;
+    int dest = targets[daw[5 + index].load()];
+    if (dest >= 0) {
+        int lo = thor::minimum[dest], hi = thor::maximum[dest];
+        setValue(rev, dest, lo + int(std::lround((hi - lo) * v / 100.)));
+    }
+}
 void Instrument::setValue(unsigned rev, int id, int v) {
     if (!editable(id))
         return;
@@ -332,6 +355,7 @@ void Instrument::setValue(unsigned rev, int id, int v) {
     uint64_t old = values[id].load();
     while (unsigned(old >> 32) == rev && signedValue(old) != v) {
         if (values[id].compare_exchange_weak(old, token(rev, v))) {
+            dirty[id / 32].fetch_or(1u << (id % 32), std::memory_order_release);
             edits.fetch_add(1);
             break;
         }
@@ -362,9 +386,11 @@ bool Instrument::applyHandEdit(int id, int v) {
     return true;
 }
 void Instrument::gesture(int id, int v, int type, bool captureUnchanged) {
-    if (!editable(id))
+    if (isMacro(id)) {
+        if (type == CLAP_EVENT_PARAM_VALUE) macro(id, std::clamp(v, 0, 100), revision);
+    } else if (!editable(id))
         return;
-    if (type == CLAP_EVENT_PARAM_VALUE) {
+    else if (type == CLAP_EVENT_PARAM_VALUE) {
         const int before = value(id);
         const int effective = armed && touched.count(id) ? before : displayValue(id);
         if (!applyHandEdit(id, std::clamp(v, thor::minimum[id], thor::maximum[id])))
@@ -381,7 +407,7 @@ void Instrument::gesture(int id, int v, int type, bool captureUnchanged) {
     if (h - tail.load(std::memory_order_acquire) < queue.size()) {
         queue[h % queue.size()] = {id, value(id), type, revision};
         head.store(h + 1, std::memory_order_release);
-    }
+    } else ++lostGestures;
     if (auto *params = static_cast<const clap_host_params_t *>(host->get_extension(host, CLAP_EXT_PARAMS)))
         params->request_flush(host);
     host->request_process(host);
@@ -393,7 +419,7 @@ void Instrument::emit(const clap_output_events_t *out) {
     while (t != h) {
         auto e = queue[t % queue.size()];
         bool ok = true;
-        if (e.type != CLAP_EVENT_PARAM_VALUE || e.revision == unsigned(values[e.id].load() >> 32)) {
+        if (isMacro(e.id) || e.type != CLAP_EVENT_PARAM_VALUE || e.revision == unsigned(values[e.id].load() >> 32)) {
             if (e.type == CLAP_EVENT_PARAM_VALUE) {
                 clap_event_param_value_t v{};
                 v.header = {sizeof(v), 0, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_PARAM_VALUE,
@@ -483,6 +509,98 @@ int Instrument::firstEmpty() const {
     while (current().project->scenes.count(i))
         ++i;
     return i;
+}
+void Instrument::requestLaunch(int slot, int variant) {
+    finishLaunch();
+    if (slot < 0 || !current().project->scenes.count(slot) || variant > 3) return;
+    if (!clockReady || !daw[1] || armed || (variant >= 0 && current().sequence)) {
+        nextScene = nextClip = -1;
+        if (variant < 0) select(slot, -1, false);
+        else selectClip(variant);
+        return;
+    }
+    if (variant < 0) {
+        nextClip = -1;
+        nextScene = slot;
+    } else nextClip = variant;
+    host->request_process(host);
+}
+// Render-thread side. All patches and takes have already been compiled. No
+// allocation, I/O or dependency on how often a host services UI callbacks.
+void Instrument::bindOverride(int slot, int variant) {
+    const auto &s = slots[read];
+    const auto found = s.project->scenes.find(slot);
+    if (variant < 0 || variant >= 4 || found == s.project->scenes.end()) {
+        mixer->overrideClip(-1, nullptr);
+        return;
+    }
+    const auto &bank = s.alternate[variant];
+    const auto alt = bank.find(slot);
+    mixer->overrideClip(slot, alt == bank.end() ? found->second.clips[variant].get() : alt->second.get());
+}
+void Instrument::launch(int boundary) {
+    const int grid = daw[1].load();
+    if (grid && !(grid & boundary)) return;
+    int scene = nextScene.exchange(-1), variant = nextClip.exchange(-1);
+    if (armed || (scene < 0 && variant < 0)) return;
+    const auto &s = slots[read];
+    int slot = scene >= 0 ? scene : sceneOverride >= 0 ? sceneOverride :
+               s.slot == -2 ? s.project->active : s.slot;
+    auto found = s.project->scenes.find(slot);
+    if (found == s.project->scenes.end()) return;
+    if (scene >= 0) {
+        sceneOverride = slot;
+        mixer->overrideClip(-1, nullptr);
+        const auto level = base[Level];
+        base = found->second.patch;
+        base[Level] = level;
+        for (int id : editableIds) {
+            uint64_t old = values[id].load();
+            if (unsigned(old >> 32) == s.revision)
+                values[id].compare_exchange_strong(old, token(s.revision, raw(base,id)));
+        }
+        if (wasRunning) mixer->recall(base, int(int64_t(rate) * s.project->fadeMs / 1000), slot);
+        else { mixer->setPatch(base,slot); mixer->restartClip(); }
+        player.rewind();
+        relayMask = 0;
+    }
+    if (variant >= 0) {
+        bindOverride(slot, variant);
+        if (mixer->leadSlot() == slot) mixer->restartClip();
+    }
+    // Acknowledge the audible selection without recalling it a second time.
+    const unsigned code = (unsigned(slot) << 4) | (sceneOverride >= 0 ? 8u : 0u) | unsigned(variant + 1);
+    launchAck.store(token(s.revision, int(code)), std::memory_order_release);
+    if (host->request_callback) host->request_callback(host);
+}
+void Instrument::finishLaunch() {
+    auto message = launchAck.exchange(0);
+    if (!message || unsigned(message >> 32) != current().revision) return;
+    const int slot = unsigned(message) >> 4;
+    const int variant = int(message & 7) - 1;
+    Snapshot next = current();
+    if (!next.project->scenes.count(slot)) return;
+    if (message & 8) {
+        ++launchGeneration;
+        next.slot = slot;
+        next.base = next.project->scenes.at(slot).patch;
+        next.sequence = false;
+        next.variant = -1;
+        latchedRelay = 0;
+        sequencePaused = false;
+    }
+    if (variant >= 0) {
+        auto p = std::make_shared<Project>(*next.project);
+        p->scenes.at(slot).selected = variant;
+        next.project = p;
+        next.variant = variant;
+    }
+    history.clear();
+    next.restartClip = false;
+    next.clipOwner = ++nextClipOwner;
+    composeClips(next);
+    exchangeSnapshot(std::move(next));
+    notifyChange(true);
 }
 void Instrument::selectClip(int variant) {
     auto key = takeKey();
@@ -645,25 +763,36 @@ Bytes Instrument::save() const {
     const Snapshot &s = current();
     Bytes bytes;
     auto project = portableProject();
-    bytes.reserve(SessionHeader + project.size() + 12);
-    const bool extended = routeFadeMs.load() != 80;
-    for (uint32_t word : {Session + uint32_t(extended), uint32_t(s.slot), uint32_t(s.variant),
+    // Preserve byte-compatible FZP1/FZP2 sessions for Main Only. FZP3 appends DAW routing.
+    bytes.reserve(SessionHeader + project.size() + 16);
+    const bool nodes = nodeOutputs.load();
+    const int fade = routeFadeMs.load();
+    std::array<int, 21> controls{};
+    bool extra = false;
+    for (unsigned i=0; i<controls.size(); ++i) extra |= (controls[i] = daw[i].load()) != 0;
+    const bool extended = fade != 80 || nodes || extra;
+    for (uint32_t word : {Session + (extra ? 3u : nodes ? 2u : unsigned(extended)), uint32_t(s.slot), uint32_t(s.variant),
                           uint32_t(s.sequence), uint32_t(EditCount), uint32_t(project.size())})
         append32(bytes, word);
     for (int i : editableIds)
         append32(bytes, uint32_t(value(i)));
     bytes.insert(bytes.end(), project.begin(), project.end());
     if (extended) {
-        append32(bytes, routeFadeMs.load());
+        append32(bytes, fade);
         append32(bytes, 0);
         append32(bytes, 0);
+        if (nodes || extra) append32(bytes, nodes);
+        if (extra) for (int value : controls) append32(bytes, value);
     }
     return bytes;
 }
 bool Instrument::load(Bytes bytes) {
     try {
-        bool extended = bytes.size() >= 4 && read32(bytes.data()) == Session + 1;
-        bool wrapped = extended || (bytes.size() >= 4 && read32(bytes.data()) == Session);
+        const uint32_t format = bytes.size() >= 4 ? read32(bytes.data()) : 0;
+        const bool extended = format >= Session + 1 && format <= Session + 3;
+        std::array<int, 21> controls{};
+        const bool wrapped = extended || format == Session;
+        bool nodes = wrapped ? false : nodeOutputs.load();
         Bytes extension;
         decltype(modified) takes;
         std::map<int, std::map<int, int>> banks;
@@ -752,12 +881,25 @@ bool Instrument::load(Bytes bytes) {
                           t.lanes[id].emplace(at, v).second);
                 }
             }
+            if (format >= Session + 2) {
+                const int routing = word();
+                check(routing == 0 || routing == 1);
+                nodes = routing != 0;
+            }
+            if (format == Session + 3)
+                for (unsigned i = 0; i < controls.size(); ++i) {
+                    int limit = i == 1 ? 2 : i == 3 ? 5 : i < 5 ? 1 : i < 13 ? 12 : 100;
+                    controls[i] = word();
+                    check(controls[i] >= 0 && controls[i] <= limit);
+                }
             check(pos == extension.size());
         }
         int activeSlot = slot == -2 ? project->active : slot;
         if (activeSlot >= 0 && variant >= 0)
             project->scenes.at(activeSlot).selected = variant;
         routeFadeMs = fade;
+        nodeOutputs = nodes;
+        if (wrapped) for (unsigned i=0; i<controls.size(); ++i) daw[i] = controls[i];
         armed = false;
         history.clear();
         liveHoldMask = 0;
@@ -786,8 +928,12 @@ bool Instrument::activate(double sr) {
     if (!std::isfinite(sr) || sr < 1000 || sr > 2000000)
         return false;
     try {
+        clearReport();
         rate = int(std::lround(std::clamp(sr, 8000., 96000.)));
         ratio = rate / sr;
+        clock = {};
+        clock.sampleRate = sr;
+        clockReady = false;
         phase = 0;
         primed = false;
         mixer = std::make_unique<SceneMixer>();
@@ -809,6 +955,9 @@ bool Instrument::activate(double sr) {
     }
 }
 void Instrument::deactivate() {
+    finishLaunch();
+    clockReady = false;
+    nextScene = nextClip = -1;
     mixer.reset();
     held = {};
     heldCount = 0;
@@ -824,6 +973,16 @@ void Instrument::receive() {
     const Snapshot &s = slots[read];
     int slot = s.slot == -2 ? s.project->active : s.slot;
     mixer->useClips(s.clips);
+    // Rebind from the new snapshot even for a score-only edit while
+    // the main thread has not yet acknowledged a quantized clip switch.
+    // The previous snapshot's compiled clip may be freed on the UI thread.
+    const auto pending = launchAck.load(std::memory_order_acquire);
+    if (first || audioRevision != s.revision || !pending || unsigned(pending >> 32) != s.revision) {
+        sceneOverride = -1;
+        mixer->overrideClip(-1, nullptr);
+    } else {
+        bindOverride(unsigned(pending) >> 4, int(pending & 7) - 1);
+    }
     if (first || audioProgramRevision != s.programRevision) {
         player.setProgram(*s.program);
         audioProgramRevision = s.programRevision;
@@ -842,32 +1001,63 @@ void Instrument::receive() {
         mixer->restartClip();
     }
     appliedSnapshot = true;
+    fullSync = true;
     applied = edits.load() - 1;
 }
 void Instrument::syncEdits() {
     unsigned serial = edits.load();
     unsigned epoch = batchEpoch.load();
-    if ((epoch & 1u) || applied == serial)
+    if ((epoch & 1u) || (!fullSync && applied == serial))
         return;
-    Patch next = base;
     const Snapshot &s = slots[read];
-    bool changed = false;
-    for (int id : editableIds) {
+    bool changed = false, other = false;
+    auto update = [&](int id) {
         uint64_t word = values[id].load();
-        if (unsigned(word >> 32) != s.revision)
-            continue;
+        if (unsigned(word >> 32) != s.revision) return;
         float v = packed(id, signedValue(word));
         if (v != base[id]) {
-            next[id] = v;
+            if (!changed) staged = base;
+            staged[id] = v;
             changed = true;
+            other |= id != Level;
+        }
+    };
+    // A new revision replaces every control. During normal automation only
+    // read the words touched by the UI or host since the previous boundary.
+    if (fullSync) {
+        for (auto &word : dirty) word.exchange(0, std::memory_order_acq_rel);
+        for (int id : editableIds) update(id);
+    } else {
+        for (unsigned i = 0; i < dirty.size(); ++i) {
+            if (!dirty[i].load(std::memory_order_acquire)) continue;
+            unsigned bits = dirty[i].exchange(0, std::memory_order_acq_rel);
+            while (bits) {
+#ifdef _MSC_VER
+                unsigned long bit;
+                _BitScanForward(&bit, bits);
+#else
+                unsigned bit = __builtin_ctz(bits);
+#endif
+                update(int(32 * i + bit));
+                bits &= bits - 1;
+            }
         }
     }
-    if (batchEpoch.load() != epoch)
+    // If a compound edit overlapped this pass, discard the partial result
+    // and rescan after its end marker, including any masks consumed above.
+    if (batchEpoch.load() != epoch) {
+        fullSync = true;
         return;
-    base = next;
-    if (changed && !s.sequence)
-        mixer->setPatch(base, s.slot == -2 ? s.project->active : s.slot,
-                        int(int64_t(rate) * routeFadeMs.load() / 1000), epoch != appliedEpoch);
+    }
+    fullSync = false;
+    if (changed) {
+        base = staged;
+        if (!s.sequence || sceneOverride >= 0) {
+            if (!other) mixer->setOutput(base[Level]);
+            else mixer->setPatch(base, sceneOverride >= 0 ? sceneOverride : s.slot == -2 ? s.project->active : s.slot,
+                                 int(int64_t(rate) * routeFadeMs.load() / 1000), epoch != appliedEpoch);
+        }
+    }
     appliedEpoch = epoch;
     applied = serial;
 }
@@ -893,6 +1083,7 @@ void Instrument::reset() {
 }
 int Instrument::displayValue(int id) const {
     const int stored = value(id);
+    if (isMacro(id)) return stored;
     if (audibleRevision.load(std::memory_order_acquire) != revision || !running.load())
         return stored;
     // An edit to another fader must not hide this one's moving clip value.
@@ -925,7 +1116,10 @@ void Instrument::event(const clap_event_header_t *h, unsigned rev) {
         return;
     if (h->type == CLAP_EVENT_PARAM_VALUE && h->size >= sizeof(clap_event_param_value_t)) {
         const auto &p = *reinterpret_cast<const clap_event_param_value_t *>(h);
-        if (editable(p.param_id) && std::isfinite(p.value) && p.note_id == -1 && p.key == -1 &&
+        if (isMacro(p.param_id) && std::isfinite(p.value) && p.note_id == -1 && p.key == -1 &&
+            p.channel == -1 && p.port_index == -1)
+            macro(p.param_id, int(std::lround(std::clamp(p.value, 0., 100.))), rev);
+        else if (editable(p.param_id) && std::isfinite(p.value) && p.note_id == -1 && p.key == -1 &&
             p.channel == -1 && p.port_index == -1)
             setValue(rev, p.param_id, int(std::lround(std::clamp(p.value, -10000., 10000.))));
     } else if (mixer &&
@@ -950,7 +1144,12 @@ void Instrument::event(const clap_event_header_t *h, unsigned rev) {
         if (e.port_index)
             return;
         int status = e.data[0] & 240, channel = e.data[0] & 15;
-        if (status == 144 || status == 128)
+        if (status == 192 && channel == 0 && daw[0] && !armed && e.data[1] < 128 &&
+            slots[read].project->scenes.count(e.data[1])) {
+            nextClip = -1;
+            nextScene = e.data[1];
+            if (!clock.ready() || !daw[1]) launch(3);
+        } else if (status == 144 || status == 128)
             key(channel, e.data[1], status == 144 && e.data[2]);
         else if (status == 176 && (e.data[1] == 120 || e.data[1] == 123))
             releaseChannel(channel);
@@ -963,44 +1162,60 @@ void Instrument::flush(const clap_input_events_t *in, const clap_output_events_t
             event(in->get(in, i), rev);
     emit(out);
 }
-void Instrument::render(const clap_audio_buffer_t &out, unsigned start, unsigned count, bool run) {
+namespace {
+bool connected(const clap_audio_buffer_t &bus) {
+    return bus.channel_count == 1 && ((bus.data32 && bus.data32[0]) || (bus.data64 && bus.data64[0]));
+}
+}
+void Instrument::render(const clap_process_t &p, unsigned start, unsigned count, bool run, bool nodes) {
+    const auto &out = p.audio_outputs[0];
     auto &s = slots[read];
     if (run && !wasRunning)
         mixer->reseed();
     wasRunning = run;
-    std::array<float, 512> block;
-    auto native = [&](float *dst, unsigned n) {
+    std::array<float, 2 * RenderFrames> block;
+    auto native = [&](float *dst, unsigned n, float *feeds, float *fx) {
         auto *wires = captureWires.load(std::memory_order_relaxed) ? &scope : nullptr;
-        if (run && s.sequence && player.ready()) {
+        if (run && s.sequence && sceneOverride < 0 && player.ready()) {
             if (sequencePaused.load(std::memory_order_relaxed))
-                mixer->render(dst, n, false, wires);
+                mixer->render(dst, n, false, wires, feeds, fx);
             else
-                player.render(*mixer, dst, n, base[Level], wires);
+                player.render(*mixer, dst, n, base[Level], wires, feeds, fx);
         } else
-            mixer->render(dst, n, run, wires);
+            mixer->render(dst, n, run, wires, feeds, fx);
         if (visible.load(std::memory_order_relaxed) && outputTap.enabled())
             outputTap.write(dst, int(n));
     };
     while (count) {
-        unsigned n = std::min(count, 256u);
+        unsigned n = std::min(count, RenderFrames);
         if (ratio == 1.)
-            native(block.data(), n);
+            native(block.data(), n, nodes ? nodeBlock.data() : nullptr, sendReturns ? fxBlock.data() : nullptr);
         else {
             // Advance the original network in its supported range. Pull only the samples
             // needed here so automation and MIDI still take effect at the host event boundary.
             if (!primed) {
-                native(next.data(), 1);
+                native(next.data(), 1, nodes ? nextNodes.data() : nullptr, sendReturns ? nextFx.data() : nullptr);
                 previous = next;
+                previousNodes = nextNodes;
+                previousFx = nextFx;
                 primed = true;
             }
             for (unsigned i = 0; i < n; ++i) {
                 for (int c = 0; c < 2; ++c)
                     block[2 * i + c] = previous[c] + float(phase) * (next[c] - previous[c]);
+                if (nodes)
+                    for (int c = 0; c < Nodes; ++c)
+                        nodeBlock[Nodes * i + c] = previousNodes[c] + float(phase) * (nextNodes[c] - previousNodes[c]);
+                if (sendReturns)
+                    for (int c = 0; c < 4; ++c)
+                        fxBlock[4*i+c] = previousFx[c] + float(phase) * (nextFx[c] - previousFx[c]);
                 phase += ratio;
                 while (phase >= 1.) {
                     phase -= 1.;
                     previous = next;
-                    native(next.data(), 1);
+                    if (nodes) previousNodes = nextNodes;
+                    if (sendReturns) previousFx = nextFx;
+                    native(next.data(), 1, nodes ? nextNodes.data() : nullptr, sendReturns ? nextFx.data() : nullptr);
                 }
             }
         }
@@ -1011,14 +1226,89 @@ void Instrument::render(const clap_audio_buffer_t &out, unsigned start, unsigned
                 else
                     out.data64[c][start + i] = block[2 * i + c];
             }
+        if (nodes) {
+            for (unsigned port = 1; port <= Nodes && port < p.audio_outputs_count; ++port) {
+                const auto &bus = p.audio_outputs[port];
+                if (!connected(bus)) continue;
+                const float *src = nodeBlock.data() + port - 1;
+                if (bus.data32 && bus.data32[0])
+                    for (unsigned i = 0; i < n; ++i) bus.data32[0][start + i] = src[i * Nodes];
+                else
+                    for (unsigned i = 0; i < n; ++i) bus.data64[0][start + i] = src[i * Nodes];
+            }
+        }
+        if (sendReturns)
+            for (unsigned port = Nodes+1; port < p.audio_outputs_count; ++port) {
+                auto &bus = p.audio_outputs[port];
+                for (unsigned c = 0; c < bus.channel_count; ++c) {
+                    const float *src = fxBlock.data() + 2*(port-Nodes-1) + c;
+                    if (bus.data32 && bus.data32[c])
+                        for (unsigned i=0; i<n; ++i) bus.data32[c][start+i] = src[4*i];
+                    else if (bus.data64 && bus.data64[c])
+                        for (unsigned i=0; i<n; ++i) bus.data64[c][start+i] = src[4*i];
+                }
+            }
         start += n;
         count -= n;
     }
 }
 clap_process_status Instrument::process(const clap_process_t &p) {
-    if (!mixer || !p.audio_outputs_count || p.audio_outputs[0].channel_count != 2 ||
-        (!p.audio_outputs[0].data32 && !p.audio_outputs[0].data64))
+    if (!mixer || !p.audio_outputs || !p.audio_outputs_count || p.audio_outputs_count > Nodes + 3)
         return CLAP_PROCESS_ERROR;
+    const auto &main = p.audio_outputs[0];
+    if (main.channel_count != 2 || (main.data32 ? !main.data32[0] || !main.data32[1]
+                                                : !main.data64 || !main.data64[0] || !main.data64[1]))
+        return CLAP_PROCESS_ERROR;
+    // Keep all bus IDs fixed. Hosts may supply Main alone, a prefix, or inactive auxiliary buses.
+    const bool enabled = nodeOutputs.load(std::memory_order_relaxed);
+    bool nodes = false;
+    sendReturns = false;
+    const bool fxEnabled = daw[4].load();
+    for (unsigned port = 1; port < p.audio_outputs_count; ++port) {
+        auto &bus = p.audio_outputs[port];
+        if (port > Nodes) {
+            if (bus.channel_count && bus.channel_count != 2) return CLAP_PROCESS_ERROR;
+            bus.constant_mask = fxEnabled ? 0 : 3;
+            for (unsigned c=0; c<bus.channel_count; ++c) {
+                if (bus.data32 && bus.data32[c]) {
+                    if (fxEnabled) sendReturns = true;
+                    else std::fill_n(bus.data32[c], p.frames_count, 0.f);
+                } else if (bus.data64 && bus.data64[c]) {
+                    if (fxEnabled) sendReturns = true;
+                    else std::fill_n(bus.data64[c], p.frames_count, 0.);
+                }
+            }
+            continue;
+        }
+        if (bus.channel_count > 1) return CLAP_PROCESS_ERROR;
+        if (!connected(bus)) continue;
+        bus.constant_mask = enabled ? 0 : 1;
+        if (enabled)
+            nodes = true;
+        else if (bus.data32 && bus.data32[0])
+            std::fill_n(bus.data32[0], p.frames_count, 0.f);
+        else
+            std::fill_n(bus.data64[0], p.frames_count, 0.);
+    }
+    if (!sendReturns && ratio != 1.) { previousFx = {}; nextFx = {}; }
+    if (!nodes && ratio != 1.) {
+        previousNodes.fill(0);
+        nextNodes.fill(0);
+    }
+    struct Timing {
+        Instrument &f;
+        uint32_t frames;
+        std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
+        ~Timing() {
+            if (!frames) return;
+            auto ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                std::chrono::steady_clock::now() - start).count();
+            unsigned us = unsigned((ns + 999) / 1000);
+            if (us > f.peakMicros.load(std::memory_order_relaxed)) f.peakMicros.store(us);
+            if (double(ns) * f.hostRate.load(std::memory_order_relaxed) > 1.e9 * frames)
+                f.overBudget.fetch_add(1, std::memory_order_relaxed);
+        }
+    } timing{*this, p.frames_count};
     receive();
     lastBlock = int(p.frames_count);
     if (rewindScore.exchange(false))
@@ -1054,8 +1344,17 @@ clap_process_status Instrument::process(const clap_process_t &p) {
             suppressHost = false;
         return playing && !suppressHost;
     };
-    bool hostPlaying =
-        hostState(p.transport ? (p.transport->flags & CLAP_TRANSPORT_IS_PLAYING) != 0 : hostTransportPlaying);
+    auto transport = [&](const clap_event_transport_t &t) {
+        bool start = clock.observe(t);
+        clockReady = clock.ready();
+        if (!clock.playing) nextScene = nextClip = -1;
+        if (start && daw[2]) {
+            player.rewind();
+            mixer->restartClip();
+        }
+        return hostState(clock.playing);
+    };
+    bool hostPlaying = p.transport ? transport(*p.transport) : hostState(hostTransportPlaying);
     if (auto stop = stopRequest.exchange(0)) {
         suppressHost = hostTransportPlaying;
         held = {};
@@ -1068,25 +1367,50 @@ clap_process_status Instrument::process(const clap_process_t &p) {
     hostPlaying = hostPlaying && !suppressHost;
     mixer->monitorNodes(visible.load(std::memory_order_relaxed) && nodeTap.enabled() ? &nodeTap : nullptr);
     unsigned done = 0;
+    auto until = [&](unsigned end) {
+        const bool run = hostPlaying || manual() || heldCount;
+        auto segment = [&](unsigned at) {
+            if (at == done) return;
+            int speed = daw[3].load();
+            mixer->setClipPeriod(speed && clock.bpm > 0 ?
+                int(std::lround(60. * rate * (1 << (speed-1)) / clock.bpm)) : 0);
+            render(p, done, at-done, run, nodes);
+            done = at;
+        };
+        for (unsigned i = done; i < end; ++i) {
+            int boundary = clock.tick();
+            if ((boundary || !daw[1]) && (nextScene.load() >= 0 || nextClip.load() >= 0)) {
+                segment(i);
+                launch(boundary);
+            }
+        }
+        segment(end);
+    };
+    // Publish a simultaneous group of parameters once. Keep MIDI strikes
+    // ordered relative to edits, even if their sample offsets are equal.
+    bool pending = false;
     if (p.in_events)
-        for (unsigned i = 0; i < p.in_events->size(p.in_events); ++i) {
+        for (unsigned i = 0, n = p.in_events->size(p.in_events); i < n; ++i) {
             auto h = p.in_events->get(p.in_events, i);
             if (!h)
                 continue;
             unsigned pos = std::clamp(h->time, done, p.frames_count);
-            if (pos > done)
-                render(p.audio_outputs[0], done, pos - done, hostPlaying || manual() || heldCount);
-            done = pos;
+            bool parameter = h->space_id == CLAP_CORE_EVENT_SPACE_ID && h->type == CLAP_EVENT_PARAM_VALUE;
+            if (pending && (pos > done || !parameter)) {
+                syncEdits();
+                pending = false;
+            }
+            if (pos > done) until(pos);
             if (h->space_id == CLAP_CORE_EVENT_SPACE_ID && h->type == CLAP_EVENT_TRANSPORT &&
                 h->size >= sizeof(clap_event_transport_t))
-                hostPlaying = hostState((reinterpret_cast<const clap_event_transport_t *>(h)->flags &
-                                         CLAP_TRANSPORT_IS_PLAYING) != 0);
+                hostPlaying = transport(*reinterpret_cast<const clap_event_transport_t *>(h));
             else
                 event(h, slots[read].revision);
-            syncEdits();
+            pending = parameter;
         }
+    if (pending) syncEdits();
     if (done < p.frames_count)
-        render(p.audio_outputs[0], done, p.frames_count - done, hostPlaying || manual() || heldCount);
+        until(p.frames_count);
     const bool matchingClock = snapshot.sequence || (!pendingAudioRewind && mixer->leadSlot() == liveSlot);
     tick.store(
         token(snapshot.clipOwner, matchingClock ? std::clamp(mixer->clipTick(), 0, ClipTicks - 1) : 0));

@@ -69,7 +69,7 @@ public:
 
     bool ringing() const noexcept { return tail_ > 0 || reverb_.ringing(); }
 
-    void process(float dl, float dr, float vl, float vr, float& left, float& right) noexcept {
+    void process(float dl, float dr, float vl, float vr, float& left, float& right, float* fx = nullptr) noexcept {
         for (int i = 0; i < 2; ++i) returns_[i] += slew_ * (returnTargets_[i] - returns_[i]);
         // Wait at least one whole tap between decisions: an empty interval can
         // precede an audible repeat. Track the signal written back into the line.
@@ -92,6 +92,10 @@ public:
             delay_[1].put(dr + loopR);
             if (std::max(std::abs(loopL), std::abs(loopR)) > 1.e-6f)
                 tail_ = std::max(tail_, quietFrames);
+            if (fx) {
+                fx[0] = tone_[0] * returns_[0];
+                fx[1] = tone_[1] * returns_[0];
+            }
             left += tone_[0] * returns_[0];
             right += tone_[1] * returns_[0];
             if (fade_) --fade_;
@@ -101,6 +105,10 @@ public:
             }
         }
         reverb_.process(vl, vr);
+        if (fx) {
+            fx[2] = reverb_.left * returns_[1];
+            fx[3] = reverb_.right * returns_[1];
+        }
         left += reverb_.left * returns_[1];
         right += reverb_.right * returns_[1];
     }

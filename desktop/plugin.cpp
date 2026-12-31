@@ -21,16 +21,27 @@ const clap_plugin_descriptor_t description = {CLAP_VERSION,
 Instrument &self(const clap_plugin_t *p) { return *static_cast<Instrument *>(p->plugin_data); }
 
 const clap_plugin_audio_ports_t audio = {
-    [](const clap_plugin_t *, bool input) -> uint32_t { return input ? 0 : 1; },
+    [](const clap_plugin_t *, bool input) -> uint32_t { return input ? 0 : 3 + fizr::Nodes; },
     [](const clap_plugin_t *, uint32_t index, bool input, clap_audio_port_info_t *info) {
-        if (input || index)
+        if (input || index > fizr::Nodes + 2)
             return false;
         *info = {};
-        info->id = 0;
-        std::snprintf(info->name, sizeof(info->name), "Stereo Out");
-        info->flags = CLAP_AUDIO_PORT_IS_MAIN | CLAP_AUDIO_PORT_SUPPORTS_64BITS;
-        info->channel_count = 2;
-        info->port_type = CLAP_PORT_STEREO;
+        info->id = index;
+        info->flags = CLAP_AUDIO_PORT_SUPPORTS_64BITS;
+        if (index == 0) {
+            std::snprintf(info->name, sizeof(info->name), "Stereo Out");
+            info->flags |= CLAP_AUDIO_PORT_IS_MAIN;
+            info->channel_count = 2;
+            info->port_type = CLAP_PORT_STEREO;
+        } else if (index > fizr::Nodes) {
+            std::snprintf(info->name, sizeof(info->name), "%s Return", index == 9 ? "Delay" : "Reverb");
+            info->channel_count = 2;
+            info->port_type = CLAP_PORT_STEREO;
+        } else {
+            std::snprintf(info->name, sizeof(info->name), "Node %u", unsigned(index));
+            info->channel_count = 1;
+            info->port_type = CLAP_PORT_MONO;
+        }
         info->in_place_pair = CLAP_INVALID_ID;
         return true;
     }};
@@ -47,11 +58,18 @@ const clap_plugin_note_ports_t notes = {
         return true;
     }};
 const clap_plugin_params_t params = {
-    [](const clap_plugin_t *) -> uint32_t { return EditCount; },
+    [](const clap_plugin_t *) -> uint32_t { return EditCount + 8; },
     [](const clap_plugin_t *, uint32_t i, clap_param_info_t *v) {
-        if (i >= EditCount)
+        if (i >= EditCount + 8)
             return false;
         *v = {};
+        if (i >= EditCount) {
+            v->id = MacroBase + i - EditCount;
+            v->max_value = 100;
+            v->flags = CLAP_PARAM_IS_AUTOMATABLE | CLAP_PARAM_IS_STEPPED;
+            std::snprintf(v->name, sizeof(v->name), "Macro %u", i - EditCount + 1);
+            return true;
+        }
         i = editableIds[i];
         v->id = i;
         v->min_value = thor::minimum[i];
@@ -146,25 +164,25 @@ const clap_plugin_params_t params = {
         return true;
     },
     [](const clap_plugin_t *p, clap_id id, double *v) {
-        if (!editable(id))
+        if (!isMacro(id) && !editable(id))
             return false;
         *v = self(p).value(id);
         return true;
     },
     [](const clap_plugin_t *, clap_id id, double v, char *dst, uint32_t len) {
-        if (!editable(id) || !len || !std::isfinite(v))
+        if ((!isMacro(id) && !editable(id)) || !len || !std::isfinite(v))
             return false;
         std::snprintf(dst, len, "%.0f", v);
         return true;
     },
     [](const clap_plugin_t *, clap_id id, const char *s, double *v) {
-        if (!editable(id) || !s)
+        if ((!isMacro(id) && !editable(id)) || !s)
             return false;
         char *end = nullptr;
         double number = std::strtod(s, &end);
         if (s == end || *end || !std::isfinite(number))
             return false;
-        *v = std::clamp(std::round(number), double(thor::minimum[id]), double(thor::maximum[id]));
+        *v = isMacro(id) ? std::clamp(std::round(number), 0., 100.) : std::clamp(std::round(number), double(thor::minimum[id]), double(thor::maximum[id]));
         return true;
     },
     [](const clap_plugin_t *p, const clap_input_events_t *in, const clap_output_events_t *out) {
@@ -173,6 +191,7 @@ const clap_plugin_params_t params = {
 const clap_plugin_state_t state = {
     [](const clap_plugin_t *p, const clap_ostream_t *stream) {
         try {
+            self(p).finishLaunch();
             const auto bytes = self(p).save();
             for (size_t pos = 0; pos < bytes.size();) {
                 auto n = stream->write(stream, bytes.data() + pos, bytes.size() - pos);
@@ -243,7 +262,7 @@ const clap_plugin_factory_t factory = {
                 [](const clap_plugin_t *p) { self(p).reset(); },
                 [](const clap_plugin_t *p, const clap_process_t *b) { return self(p).process(*b); },
                 extension,
-                [](const clap_plugin_t *) {}};
+                [](const clap_plugin_t *p) { self(p).finishLaunch(); }};
             return &f.release()->plugin;
         } catch (...) {
             return nullptr;

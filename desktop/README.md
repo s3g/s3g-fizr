@@ -1,23 +1,53 @@
-# s3g FIZR plug-in
+# s3g FIZR plugin
+
+[Illustrated plugin manual](https://s3g.github.io/s3g-fizr/plugin.html) · [Project exchange](https://s3g.github.io/s3g-fizr/projects.html#exchange) · [Build and check](#build-and-check)
 
 FIZR is an eight-node stereo feedback instrument. The VST3 and CLAP use the
 Thor audio engine. The left side of the resizable editor is Thor’s upper
 performance screen. The right side is its touch panel. The two can be used
 independently, including while a Control Clip plays.
 
+## Editor and performance
+
+The editor opens at 1317 × 450. Drag a corner to resize both screens together. The performance screen on the left keeps Thor’s 16:9 proportions and the control panel on the right keeps its 31:27 proportions. To compare ROUT and FIZR at the same text size, set their windows to the same height.
+
 Open **Setup → Settings → Helper Text** to show or hide gesture and keyboard hints. Hints start on. VST3 and CLAP share the setting for your user account across projects. Control labels, recording status and patch warnings stay visible.
+
+**Setup → Settings** also shows peak audio processing time in microseconds, the count of callbacks that exceeded the time available for their block, and any overflows of the outgoing gesture queue. **Reset Counters** clears the measurements for this instance. A callback over budget can indicate a risk of glitches. The count does not measure dropouts at the audio interface.
+
+FIZR processes audio directly, with zero added buffering. Simultaneous host automation points are applied as a group. Points at different sample positions remain separate. Project saving uses a snapshot so audio processing can continue during export.
+
+## Keyboard and DAW controls
+
+Click inside the editor and press **K** for the key list. **M** opens Mixer, **S** Sends, **I** Inserts, **F** FX, **B** Browse, **E** Edit, **L** Scenes, **C** Control Clip and **U** Setup. Use **1–4** for Grid, Wires, Meters and Relay.
+
+Press **D** for **Setup → Settings → DAW**. Enable MIDI Program Change on channel 1 to recall scenes by slot number. Empty slots are skipped. Program 0 recalls the first scene. Choose immediate, quarter-note or bar launches, reset the scene sequence and Control Clip on host Play, or fit Control Clips to 1, 2, 4, 8 or 16 beats. The defaults preserve immediate launches, resume and stored clip durations.
+
+Click a label under **Macro 1–8** to assign a target, then move or automate the macro. **FX Outs** adds Delay on 11–12 and Reverb on 13–14, independently of node outputs. The complete mix stays on 1–2. The DAW session stores these choices per instance.
+
+## Individual node outputs
+
+Under **FX → Output → DAW Outputs**, choose **Main Only** (default) or **Main + Nodes**.
+Stereo Out always carries the final mix on 1–2. The second option also sends
+nodes 1–8 to mono channels 3–10. These follow node inserts, Relay, faders,
+mute, solo and scene fades before pan and shared processing. Main gain and the
+limiter affect only Stereo Out. Monitor one route at a time to avoid doubling.
+
+Both formats advertise a fixed layout with optional auxiliary buses. Enable
+the buses you want in the host. Each DAW instance recalls its own setting.
+Older sessions open in Main Only. Loading a Thor project leaves routing in place.
 
 ## Move a project between Thor and your DAW
 
 1. On Thor, use **Setup → Files → Save As** or **Save Current**. Copy the resulting `.fizr` file to your computer.
-2. In the plug-in, open **Setup → Load Project**. Press **Run** or start the DAW transport. MIDI notes **36–43** strike nodes 1–8.
+2. In the plugin, open **Setup → Load Project**. Press **Run** or start the DAW transport. MIDI notes **36–43** strike nodes 1–8.
 3. After editing a sound or mix, press **Scenes → Update** to store those settings in the named scene. **Save As** stores the current working sound and the scene’s four clips in a new slot. **Duplicate** copies the stored scene and its clips. In **Library**, select a scene to recall, rename or delete it. **Factory** adds individual scenes or the whole collection.
 4. Choose **Scenes → Sequence** to arrange up to 16 steps. **Add Scene** appends a step. Click a scene name to reassign it, drag its fade, or use the row arrows to move it. **Step Rate** sets the speed. The selected row and the playing step are shown separately. **Recall Fade** controls manual scene changes.
-5. Use **Setup → Save As** in the plug-in to write a portable project, or **Save Current** to update the file last opened or saved. Copy it into Thor’s linked **Projects** folder or upload it through Thor’s **Wi-Fi Share**, then choose **Setup → Files → Load Project** on Thor.
+5. Use **Setup → Save As** in the plugin to write a portable project, or **Save Current** to update the file last opened or saved. Copy it into Thor’s linked **Projects** folder or upload it through Thor’s **Wi-Fi Share**, then choose **Setup → Files → Load Project** on Thor.
 
-The file keeps the current working patch, named scenes, inserts and cables, all four Control Clips per scene, the selected clip in each scene, and sequence rate, order and fades. Sound, mix and insert edits stay in the working patch until **Update**. During sequence playback, **Update** and **Save As** capture the sounding step. Turning a sound parameter by hand takes that patch into Live. Main output can be adjusted while the sequence continues. DAW parameter automation follows the host timeline and does not take over the sequence. Route Fade is a device preference on Thor and is saved with the DAW session in the plug-in.
+The file keeps the current working patch, named scenes, inserts and cables, all four Control Clips per scene, the selected clip in each scene, and sequence rate, order and fades. Sound, mix and insert edits stay in the working patch until **Update**. During sequence playback, **Update** and **Save As** capture the sounding step. Turning a sound parameter by hand takes that patch into Live. Main output can be adjusted while the sequence continues. DAW parameter automation follows the host timeline and does not take over the sequence. Route Fade is a device preference on Thor and is saved with the DAW session in the plugin.
 
-Saving your DAW session embeds the project. Plug-in 0.1.9 opens sessions from versions 0.1.0–0.1.8. After reopening a DAW session, the first portable save asks for a filename.
+Saving your DAW session embeds the project. Plugin 0.2.0 opens sessions from versions 0.1.0–0.1.9. After reopening a DAW session, the first portable save asks for a filename.
 
 ## Patch, inserts and Control Clips
 
@@ -44,7 +74,7 @@ Saving your DAW session embeds the project. Plug-in 0.1.9 opens sessions from ve
   silences the automation and retains the take. **Clear Clip** clears that
   variant after confirmation. Main output level is outside clip automation.
   Control Clips capture editor gestures. Your DAW can separately automate the
-  plug-in’s parameters on its own timeline.
+  plugin’s parameters on its own timeline.
 
 Selecting an empty scene slot and pressing **Save** stores the working sound with four empty Control Clips. **Save As** and **Duplicate** from an occupied scene carry its clips. On the Control Clip page, **Edit Controls** returns to the last editable panel. **Rewind** restarts the selected live clip when it is enabled, contains gestures and is playing. Recording always starts at the beginning.
 
@@ -52,7 +82,7 @@ During a sequence, FIZR’s main **Pause** returns to the live patch. The Sequen
 
 ## Performance screens
 
-| Screen | Using it in the plug-in |
+| Screen | Using it in the plugin |
 | --- | --- |
 | **Grid** | Source columns feed destination rows. In **Brush**, drag across cells to paint gain and modulation together. In **Route**, select a cell and drag vertically to trim its gain or modulation. |
 | **Wires** | Drag a source port to a destination to patch them. Repeat to disconnect. Click a wire to select its route. **Gain** shows its live audio trace. **Mod** shows modulation polarity and live route strength. |
@@ -87,10 +117,10 @@ cmake --build build/desktop --config Release --target desktop_host_test project_
 ctest --test-dir build/desktop -C Release --output-on-failure
 ```
 
-The bundles are under `build/desktop/plugins/`. A multi-configuration generator may add a `Release` subdirectory. For the macOS release, use **Install FIZR Plugin.command** from the extracted ZIP. It installs VST3 and CLAP in the current user’s Library and backs up previous copies. See the [plug-in manual](../docs/plugin.html#install) for first-open approval and host scanning.
+The bundles are under `build/desktop/plugins/`. A multi-configuration generator may add a `Release` subdirectory. For the macOS release, use **Install FIZR Plugin.command** from the extracted ZIP. It installs VST3 and CLAP in the current user’s Library and backs up previous copies. See the [plugin manual](../docs/plugin.html#install) for first-open approval and host scanning.
 
 Tests compare a Thor-written project with the app’s Java-to-DSP control data and
-stereo render. The exchange test authors a sparse project in the plug-in, edits and saves it with Thor’s Java reader/writer, and loads the result in the plug-in. A native test host opens both compiled editors and checks VST3
+stereo render. The exchange test authors a sparse project in the plugin, edits and saves it with Thor’s Java reader/writer, and loads the result in the plugin. A native test host opens both compiled editors and checks VST3
 project import, audio and state recall. DAW sessions embed Thor project
 versions 1–12 and reject unsupported or damaged files before changing the live
-project. The plug-in CI workflow also builds and tests on a Windows x64 runner.
+project. The plugin CI workflow also builds and tests on a Windows x64 runner.

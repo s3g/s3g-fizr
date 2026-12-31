@@ -1,5 +1,5 @@
 s3g FIZR plugin for Windows x64 · EXPERIMENTAL
-VST3 and CLAP stereo instrument
+VST3 and CLAP instrument with stereo mix and optional mono node outputs
 
 1. Close your DAW and extract the entire ZIP.
 2. For VST3, copy the whole “s3g FIZR.vst3” folder from VST3 into
@@ -11,6 +11,14 @@ VST3 and CLAP stereo instrument
 4. Reopen your 64-bit DAW, rescan instruments and insert s3g FIZR on a stereo
    instrument track. Select Run, then Nodes → 1 → Strike. Setup → Load Project
    opens the included Examples/Hollow Exchange.fizr.
+
+For individual tracks, open FX → Output and choose Main + Nodes. Enable
+mono buses 3–10 in the DAW for nodes 1–8. Stereo Out stays on 1–2.
+Monitor one route at a time. The Main limiter applies only to 1–2.
+
+Click inside the editor and press K for keyboard shortcuts. Press D for
+DAW timing and eight macros. Turn on FX Outs for Delay on 11–12 and
+Reverb on 13–14. Main still includes both returns.
 
 The experimental build is checked on a Windows runner. Hands-on Windows DAW
 testing is still needed. Please report the Windows version, DAW, plugin format
