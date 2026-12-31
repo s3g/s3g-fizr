@@ -90,7 +90,7 @@ endif()
 include(CTest)
 if(BUILD_TESTING)
   add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/classes/com/s3g/fizr/ProjectOracle.class"
-    COMMAND "${Java_JAVAC_EXECUTABLE}" -cp "${CMAKE_CURRENT_BINARY_DIR}/classes"
+    COMMAND "${Java_JAVAC_EXECUTABLE}" -encoding UTF-8 -cp "${CMAKE_CURRENT_BINARY_DIR}/classes"
       -d "${CMAKE_CURRENT_BINARY_DIR}/classes" "${CMAKE_CURRENT_SOURCE_DIR}/tests/ProjectOracle.java"
     DEPENDS tests/ProjectOracle.java "${CMAKE_CURRENT_BINARY_DIR}/thor_schema.h" VERBATIM)
   add_executable(project_audio_test tests/project_audio.cpp "${CMAKE_CURRENT_BINARY_DIR}/classes/com/s3g/fizr/ProjectOracle.class")
