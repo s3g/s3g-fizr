@@ -21,6 +21,7 @@ foreach(source IN LISTS wrapper_sources)
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${source}")
     file(READ "${source}" code)
     if(name STREQUAL "wrapasvst3.cpp")
+      target_include_directories(${adapter} PRIVATE "${parent}")
       # Hosts restoring a stereo project can request just Main or a prefix of the mono buses.
       # Keep the wrapper's channel-count validation for every requested bus.
       fizr_replace("if (inc != numIns || ouc != numOuts) return kResultFalse;"
@@ -33,6 +34,12 @@ foreach(source IN LISTS wrapper_sources)
                    "bus.busType = index ? Vst::kAux : Vst::kMain;
           if (index) bus.flags = 0;")
     else()
+      # Only expose the wrapper's src directory to the target. Its detail/vst3
+      # directory contains process.h, which shadows the Windows CRT header
+      # and pulls in VST interfaces before the SDK renames its state methods.
+      fizr_replace([[#include "process.h"]] [[#include "detail/vst3/process.h"]])
+      fizr_replace([[#include "parameter.h"]] [[#include "detail/vst3/parameter.h"]])
+      fizr_replace([[#include "../clap/automation.h"]] [[#include "detail/clap/automation.h"]])
       # Keep the offsets of every scene recall, even inside one offline block.
       fizr_replace("if (k->getPoint(nums - 1, offset, value) == kResultOk)
           {
@@ -56,7 +63,6 @@ foreach(source IN LISTS wrapper_sources)
     endif()
     set(source "${CMAKE_CURRENT_BINARY_DIR}/fizr-${name}")
     file(CONFIGURE OUTPUT "${source}" CONTENT "@code@" @ONLY)
-    target_include_directories(${adapter} PRIVATE "${parent}")
     math(EXPR adapted "${adapted} + 1")
   endif()
   list(APPEND output_sources "${source}")
