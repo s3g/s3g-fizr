@@ -12,6 +12,8 @@ if(NOT APPLE AND NOT WIN32)
   message(FATAL_ERROR "The FIZR plug-in editor supports macOS and Windows")
 endif()
 if(MSVC)
+  # The wrapper and both plugin formats must use the same C++ runtime.
+  set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
   add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:/utf-8>")
 endif()
 include(FetchContent)
