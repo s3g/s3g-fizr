@@ -1,0 +1,171 @@
+# Publish existing GitHub assets only. Add BUTLER_API_KEY as a repository
+# secret to enable automatic uploads. Actions -> Run workflow previews by default.
+name: Sync releases to itch.io
+run-name: itch.io · ${{ github.event.release.tag_name || inputs.tag }}
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Published GitHub tag, e.g. v0.6.0 or plugin-v0.1.9"
+        required: true
+        type: string
+      channel:
+        description: "Which download to check or retry"
+        type: choice
+        options: [all, android-thor, mac-plugin, windows-plugin]
+        default: all
+      publish:
+        description: "Upload to itch.io (leave unchecked for a preview)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    if: >-
+      github.repository == 's3g/s3g-fizr' &&
+      ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+       (github.event_name == 'release' && !github.event.release.prerelease && !github.event.release.draft))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    # A Thor release and a plugin release update independent downloads.
+    concurrency:
+      group: itch-${{ startsWith(github.event.release.tag_name || inputs.tag, 'plugin-') && 'plugin' || 'thor' }}-${{ github.event_name == 'workflow_dispatch' && !inputs.publish && github.run_id || 'publish' }}
+      cancel-in-progress: false
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      CHANNEL: ${{ inputs.channel || 'all' }}
+      TARGET: s3g-dsp/s3g-fizr
+    steps:
+      - name: Select and verify release files
+        id: release
+        shell: python
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          import hashlib
+          import json
+          import os
+          import re
+          import subprocess
+          import sys
+          from pathlib import Path
+
+          repo = os.environ["GITHUB_REPOSITORY"]
+          tag = os.environ["TAG"]
+          requested = os.environ["CHANNEL"]
+          stable = re.compile(r"(plugin-)?v([0-9]+\.[0-9]+(?:\.[0-9]+)?)")
+          match = stable.fullmatch(tag)
+          if not match:
+              if os.environ["GITHUB_EVENT_NAME"] == "release":
+                  print("Skipping tag outside stable Thor and plugin releases.")
+                  sys.exit(0)
+              sys.exit("Use a stable v… or plugin-v… release tag.")
+          version = match[2]
+
+          def gh(*args):
+              return subprocess.check_output(["gh", *args])
+
+          # GitHub's single "latest" label may belong to the other product.
+          pages = json.loads(gh("api", f"repos/{repo}/releases?per_page=100", "--paginate", "--slurp"))
+          releases = {r["tag_name"]: {a["name"] for a in r["assets"] if a["state"] == "uploaded"}
+                      for page in pages for r in page if not r["draft"] and not r["prerelease"]}
+          if tag not in releases:
+              sys.exit("The requested tag is not a published stable release.")
+
+          def packages(v):
+              if not match[1]:
+                  return {"android-thor": f"s3g-fizr-{v}.apk"}
+              base = f"s3g-FIZR-plugin-{v}"
+              return {"mac-plugin": base + "-macOS-universal.zip",
+                      "windows-plugin": base + "-Windows-x64-experimental.zip"}
+
+          def number(v):
+              return tuple(map(int, v.split(".")))
+
+          selected = {}
+          for channel, name in packages(version).items():
+              if requested not in ("all", channel):
+                  continue
+              checksum = name + ".sha256" if match[1] else "SHA256SUMS.txt"
+              if name not in releases[tag]:
+                  if checksum in releases[tag] or requested != "all":
+                      sys.exit(f"Missing release asset: {name}")
+                  continue
+              if checksum not in releases[tag]:
+                  sys.exit(f"Missing release checksum: {checksum}")
+              # Re-running a past release must never roll back a newer channel.
+              for other, files in releases.items():
+                  m = stable.fullmatch(other)
+                  if (m and m[1] == match[1] and number(m[2]) > number(version)
+                          and packages(m[2])[channel] in files):
+                      sys.exit(f"{other} already supersedes {tag} on {channel}.")
+              selected[channel] = (name, checksum)
+          if not selected:
+              sys.exit("No matching release assets for that tag and channel.")
+
+          # Verify every selected package before starting the first upload.
+          # A single file per directory keeps manifests and helper scripts off itch.
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+              print(f"### {os.environ['TARGET']} · {tag}", file=summary)
+              for channel, (name, checksum) in selected.items():
+                  gh("release", "download", tag, "--repo", repo, "--dir", "assets",
+                     "--pattern", name, "--pattern", checksum)
+                  path = Path("assets", name)
+                  manifest = Path("assets", checksum).read_text(encoding="utf-8")
+                  hashes = re.findall(r"^([a-fA-F0-9]{64})[ \t]+\*?" + re.escape(name) + r"$",
+                                      manifest, re.MULTILINE)
+                  digest = hashlib.sha256(path.read_bytes()).hexdigest()
+                  if not path.stat().st_size or len(hashes) != 1 or hashes[0].lower() != digest:
+                      sys.exit(f"Missing, ambiguous or incorrect SHA-256 for {name}.")
+                  Path(channel).mkdir()
+                  path.rename(Path(channel, name))
+                  print(f"Verified {name} ({digest})")
+                  print(f"- `{channel}` → `{name}` · SHA-256 verified", file=summary)
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              print(f"version={version}", file=output)
+              print("channels=" + " ".join(selected), file=output)
+
+      - name: Install verified itch.io Butler
+        if: steps.release.outputs.channels != ''
+        shell: bash
+        run: |
+          curl --fail --silent --show-error --location --retry 3 \
+            https://broth.itch.zone/butler/linux-amd64/15.32.0/archive/default -o butler.zip
+          echo '2335971394ef6596f95ded0833e85ee28755e13761716ef4c91d6b11f69162f5  butler.zip' | sha256sum -c -
+          unzip -q butler.zip -d tool
+          chmod +x tool/butler
+          tool/butler -V
+
+      - name: Preview or publish the verified downloads
+        if: steps.release.outputs.channels != ''
+        shell: bash
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+          CHANNELS: ${{ steps.release.outputs.channels }}
+          BUTLER_API_KEY: ${{ (github.event_name == 'release' || inputs.publish) && secrets.BUTLER_API_KEY || '' }}
+          REQUIRE_KEY: ${{ inputs.publish || false }}
+        run: |
+          flags=(--no-auto-unzip --if-changed --userversion "$VERSION")
+          if [[ -z "$BUTLER_API_KEY" ]]; then
+            if [[ "$REQUIRE_KEY" == true ]]; then
+              echo "::error::Set the BUTLER_API_KEY repository secret before publishing."
+              exit 1
+            fi
+            if [[ "$GITHUB_EVENT_NAME" == release ]]; then
+              echo "::warning::BUTLER_API_KEY is missing. This release will only be previewed."
+            fi
+            flags+=(--dry-run)
+            echo "**Preview only.** No files uploaded." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          for channel in $CHANNELS; do
+            tool/butler push "${flags[@]}" "$channel" "$TARGET:$channel"
+            if [[ -n "$BUTLER_API_KEY" ]]; then
+              echo "Synced `$TARGET:$channel` ($VERSION)." >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done
