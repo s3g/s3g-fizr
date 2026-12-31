@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Projects and performances · s3g FIZR manual</title>
-    <meta name="description" content="Save and reopen projects, record WAV and video, and move files over Wi-Fi or USB.">
+    <meta name="description" content="Exchange .fizr projects between Thor and plug-in, save DAW sessions, and capture performances on Thor.">
     <link rel="stylesheet" href="assets/styles.css">
     <script src="assets/lightbox.js" defer></script>
   </head>
@@ -15,6 +15,7 @@
       <nav class="top-nav" aria-label="Manual chapters">
         <a href="index.html">Start</a>
         <a href="interface.html">Interface</a>
+        <a href="plugin.html">Plug-in</a>
         <a href="matrix.html">Matrix</a>
         <a href="nodes.html">Nodes</a>
         <a href="mix.html">Mix</a>
@@ -26,14 +27,22 @@
     <div class="page-shell">
       <main class="content" id="content">
         <h1>Projects and performances</h1>
-        <p class="lead">Save the working patch, scenes, sequence, and clips as a portable project. Capture the final mix or both displays and copy the takes to a computer.</p>
+        <p class="lead">Use a <code>.fizr</code> file to move a performance from Thor to a DAW and back. It carries the patch and its gestures so you can continue editing on the other instrument.</p>
 
         <p>Projects store the working patch, named scenes, their sequence and control clips together in a <code>.fizr</code> file. Scene pages grow as you save. A project file can contain up to 16 MiB of patch and clip data. When you open a project from a single-clip build, each scene’s original recording appears in Clip 1. For an individual scene, use <strong>SCENES → LIBRARY</strong>.</p>
+        <h2 id="exchange">Move a project between Thor and the plug-in</h2>
+        <ol>
+          <li><strong>Thor → DAW.</strong> On Thor, choose <strong>Setup → Files → Save Current</strong> or <strong>Save As</strong>. Copy the file from the linked <code>Projects</code> folder by USB, or download it with <a href="#web-transfer">Wi-Fi Share</a>. In the plug-in, choose <strong>Setup → Load Project</strong> and open that file.</li>
+          <li><strong>Keep scene edits.</strong> If you want a named scene to recall your changes, select <strong>Scenes → Update</strong> before saving the project. You can also save a working patch that differs from the stored scene. Inserts and cables, mixer settings, each scene’s four clips and selected clip, sequence order, step rate and scene fades travel in the file. Route Fade is a local preference on Thor and is saved in the DAW session for the plug-in.</li>
+          <li><strong>DAW → Thor.</strong> In the plug-in, use <strong>Setup → Save As</strong> for a new portable copy or <strong>Save Current</strong> to update the open file. Copy or upload it to Thor’s linked <code>Projects</code> folder. On Thor, choose <strong>Setup → Files → Load Project</strong>.</li>
+        </ol>
+        <p>Saving the DAW session embeds a separate copy of the working project for each FIZR instance. After reopening a session, the first portable save asks for a filename. DAW MIDI tracks, host automation and rendered audio stay in the DAW. Record movements in a <a href="scenes.html#control-clips">Control Clip</a> to play them again on Thor.</p>
+
         <figure class="screen screen-narrow">
           <a class="figure-link" href="images/setup.webp"><img src="images/setup.webp" width="1240" height="1080" alt="Lower Setup page with Files, Settings, Output and Record." loading="lazy" decoding="async"></a>
-          <figcaption>From Setup, choose Files to work with a project or Record to capture a performance.</figcaption>
+          <figcaption>Thor Setup. Files opens project storage and transfer. Record captures a performance.</figcaption>
         </figure>
-        <h2 id="folder">Link a folder</h2>
+        <h2 id="folder">Link a folder on Thor</h2>
         <figure class="screen">
           <a class="figure-link" href="images/projects.webp">
             <img src="images/projects.webp" width="1240" height="1080" alt="Setup’s Files page showing the folder, project and transfer controls." loading="lazy" decoding="async">
@@ -46,13 +55,14 @@
           <li>FIZR creates <code>Documents/s3g FIZR/Projects</code> and <code>Documents/s3g FIZR/Recordings</code>.</li>
         </ol>
 
-        <h2 id="save">Save and reopen a project</h2>
+        <h2 id="save">Save and reopen on Thor</h2>
         <p><strong>LOAD PROJECT</strong> lists the <code>.fizr</code> projects in the linked folder. Find these controls under <strong>SETUP → FILES</strong>. The <strong>CURRENT</strong> line shows the file you opened or last saved.</p>
-        <p>Use FIZR 0.6.0 or later on both devices when exchanging projects that use four Control Clips per scene.</p>
+        <p>For four Control Clips per scene on Android, use Thor 0.6.0 or later. The plug-in has its own version numbering.</p>
         <p><strong>SAVE CURRENT</strong> updates that file. On the first save, it asks for a name. <strong>SAVE AS</strong> creates a separate named copy and makes it the current project.</p>
         <p>Keep the project file when moving between devices or changing APK signing keys. It contains the working patch, all scenes, the sequence, control clips, pan, and patch editing settings. Copy a <code>.fizr</code> file into <code>Projects</code> on the other device to open it there.</p>
 
-        <h2 id="recording">Record a performance</h2>
+        <h2 id="recording">Record a performance on Thor</h2>
+        <p>Use the following capture modes on the handheld. In the plug-in, record or render the stereo instrument track using your DAW.</p>
         <div class="table-scroll">
         <table class="parameter-table">
           <thead><tr><th scope="col">Mode</th><th scope="col">Recording</th></tr></thead>
@@ -66,9 +76,9 @@
         <p>Open <strong>SETUP → RECORD</strong> and choose a format to start a take. You can keep performing on other pages. Return to <strong>SETUP → RECORD</strong> and press <strong>STOP TAKE</strong> to finish. The MP4 modes capture FIZR’s app views. The square layout shows the live buttons and sticks beside the lower panel.</p>
         <p>With a linked folder, completed takes appear in <code>Recordings</code>. If you recorded before linking it, choose the folder and then tap <strong>COPY TAKES</strong>.</p>
 
-        <h2 id="web-transfer">Web transfer</h2>
+        <h2 id="web-transfer">Wi-Fi and USB transfer on Thor</h2>
         <p>For Wi-Fi, choose <strong>Setup → Files → Wi-Fi share</strong>. Open the displayed address on the same Wi-Fi network and enter the pairing code.</p>
-        <p>For USB, link the app folder under <strong>Setup → Files → App folder</strong> and select <strong>USB Finder</strong>. Connect the THOR by USB, enable USB debugging and approve your Mac. With Android SDK Platform-Tools installed, double-click <code>Mount-FIZR.command</code> from the <a href="https://github.com/s3g/s3g-fizr/releases/latest">release downloads</a>. Finder opens <code>~/Volumes/s3g FIZR</code>. Copy files and folders there, then eject the volume before stopping the share.</p>
+        <p>For USB, link the app folder under <strong>Setup → Files → App folder</strong> and select <strong>USB Finder</strong>. Connect the THOR by USB, enable USB debugging and approve your Mac. With Android SDK Platform-Tools installed, double-click <code>Mount-FIZR.command</code> from the <a href="https://github.com/s3g/s3g-fizr/releases/tag/v0.6.0">release downloads</a>. Finder opens <code>~/Volumes/s3g FIZR</code>. Copy files and folders there, then eject the volume before stopping the share.</p>
         <p>Enter the eight-digit pairing code shown on the Thor. Use <strong>Download</strong> next to a project or recording. Finished takes on the device are available even before you link a folder.</p>
         <p>Link a folder with <strong>APP FOLDER</strong> to receive files. In the browser, choose one or more files and press <strong>Send</strong>. Projects go to <code>Projects</code> and recordings go to <code>Recordings</code>. A matching filename gets a numbered copy. On the Thor, use <strong>OPEN</strong> to load an uploaded project.</p>
         <p><strong>DONE</strong> closes the pairing dialog so you can keep playing. Sharing ends when you press <strong>STOP SHARING</strong> or leave FIZR. Wi-Fi transfer uses local HTTP, so use it on a network you trust.</p>
@@ -85,8 +95,9 @@
       <nav class="toc" aria-label="On this page">
         <h2>On this page</h2>
         <ul>
-          <li><a href="#folder">Link a folder</a></li>
-          <li><a href="#save">Save and reopen a project</a></li>
+          <li><a href="#exchange">Thor ↔ plug-in</a></li>
+          <li><a href="#folder">Link a Thor folder</a></li>
+          <li><a href="#save">Save and reopen on Thor</a></li>
           <li><a href="#recording">Record a performance</a></li>
           <li><a href="#web-transfer">Web transfer</a></li>
           <li><a href="#copy">Copy to a computer</a></li>

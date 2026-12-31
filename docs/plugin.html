@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Plug-in · s3g FIZR manual</title>
+    <meta name="description" content="Install the FIZR VST3 or CLAP instrument, play its nodes from MIDI, use the DAW transport and record Control Clips.">
+    <link rel="stylesheet" href="assets/styles.css">
+    <script src="assets/lightbox.js" defer></script>
+  </head>
+  <body>
+    <a class="skip" href="#content">Skip to content</a>
+    <header class="site-header">
+      <a class="brand" href="index.html">s3g FIZR <span>MANUAL</span></a>
+      <nav class="top-nav" aria-label="Manual chapters">
+        <a href="index.html">Start</a>
+        <a href="interface.html">Interface</a>
+        <a href="plugin.html" aria-current="page">Plug-in</a>
+        <a href="matrix.html">Matrix</a>
+        <a href="nodes.html">Nodes</a>
+        <a href="mix.html">Mix</a>
+        <a href="scenes.html">Scenes</a>
+        <a href="projects.html">Projects</a>
+        <a href="https://github.com/s3g/s3g-fizr">GitHub</a>
+      </nav>
+    </header>
+    <div class="page-shell">
+      <main class="content" id="content">
+        <h1>FIZR in a DAW</h1>
+        <p class="lead">Load FIZR as a stereo instrument on a track. VST3 and CLAP use the same eight-node feedback engine, editor and project format as the Thor app. Each track instance has its own patch, scenes, Control Clips and transport state.</p>
+        <figure class="screen">
+          <a class="figure-link" href="images/desktop-wires.webp"><img src="images/desktop-wires.webp" width="2176" height="766" alt="FIZR plug-in with the live wire traces and XY brush on the left and the Patch controls on the right." loading="lazy" decoding="async"></a>
+          <figcaption>The left pane shows which nodes feed one another. The brush and the right-hand Patch panel stay available while the DAW plays.</figcaption>
+        </figure>
+
+        <h2 id="install">Install the plug-in</h2>
+        <p><a href="https://github.com/s3g/s3g-fizr/releases/tag/plugin-v0.1.9">Download FIZR plugin 0.1.9 for macOS or Windows x64 (experimental)</a>. Both packages include VST3 and CLAP. The universal macOS build runs on Apple silicon and Intel and requires macOS 11 or later.</p>
+        <dl class="section-links">
+          <div><dt>macOS installer</dt><dd>Quit the DAW, unzip the entire package in Finder and double-click <strong>Install FIZR Plugin.command</strong>. Press Return to install both formats or choose one. The installer verifies the bundles, installs them under <code>~/Library/Audio/Plug-Ins</code> and prints the backup location if it replaces an earlier FIZR. Open <code>START HERE.txt</code> in the package for rollback instructions.</dd></div>
+          <div><dt>Windows x64 · experimental</dt><dd>Extract the ZIP. Copy the entire <code>s3g FIZR.vst3</code> bundle from VST3 into <code>%CommonProgramFiles%&#92;VST3</code>. For CLAP, copy the <code>s3g FIZR</code> folder from CLAP into <code>%CommonProgramFiles%&#92;CLAP</code>. It contains the plug-in, fonts and licenses. Open <code>START HERE.txt</code> for first-use and troubleshooting instructions. Hands-on Windows DAW testing is still needed.</dd></div>
+        </dl>
+        <p>Rescan plug-ins in the DAW, then insert <strong>s3g FIZR</strong> as an instrument on a stereo track. FIZR generates its own signal and has one stereo output. Route the track to your usual monitoring output.</p>
+
+        <p>The bundles are ad-hoc signed and the installer is distributed without Apple notarization. If macOS cannot verify the installer and you trust the sender, find its entry in <strong>System Settings → Privacy &amp; Security</strong> and choose <strong>Open Anyway</strong> if offered. The installer clears download quarantine from its verified FIZR installation copies. See <a href="https://support.apple.com/en-us/102445">Apple’s guide to Mac security alerts</a>.</p>
+
+        <h2 id="play">Hear a patch and strike the nodes</h2>
+        <ol>
+          <li>With the DAW stopped, open a fresh FIZR instance and click <strong>Run</strong>. It opens on <strong>Hollow Exchange</strong>, a two-node feedback patch whose Control Clip strikes node 1 once every eight seconds. To hear it again later, open the supplied <code>Hollow Exchange.fizr</code> using <strong>Setup → Load Project</strong>.</li>
+          <li>To play it immediately, choose <strong>Nodes → 1</strong> and click <strong>Strike</strong>. Open <strong>Wires</strong> to watch the signal cross between its two Circuit nodes. <strong>Fracture</strong> gives the selected node a stronger hit.</li>
+          <li>To play from a keyboard or a DAW MIDI clip, route MIDI to this instance. Note <strong>36</strong> strikes node 1, <strong>37</strong> strikes node 2, and so on up to <strong>43</strong> for node 8. Any MIDI channel works. The node’s engine and Tune determine the sound. Use the note numbers if your DAW labels octaves differently.</li>
+        </ol>
+
+        <h2 id="transport">Which transport to use</h2>
+        <div class="table-scroll"><table>
+          <thead><tr><th scope="col">Control</th><th scope="col">What you hear</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">DAW Play / Stop</th><td>Play runs the network. When DAW playback is its only trigger, Stop pauses it and the next Play resumes. FIZR keeps the sequence position. Step Rate is in Hz and Control Clip length is in seconds. Changing DAW tempo or seeking to another bar does not reposition those clocks.</td></tr>
+            <tr><th scope="row">FIZR footer</th><td>Use <strong>Run</strong> to keep playing independently of the DAW, including while its transport is stopped. <strong>Pause</strong> ends free run, lets the effect tails decay, and returns a sequence to the live working patch. If the DAW is playing, a local Pause holds until you press Run or stop and restart the DAW. <strong>Panic</strong> clears the feedback and tails.</td></tr>
+            <tr><th scope="row">Scenes → Sequence</th><td><strong>Play</strong> starts the arrangement in local free run, so it can continue when you stop the DAW. Its own <strong>Pause</strong> holds the step for the next Play. <strong>Rewind</strong> goes to step one. <strong>Stop</strong> returns to the live patch. <strong>Close View</strong> keeps the sequence playing while you navigate. Turning a sound control by hand takes the sounding patch into Live.</td></tr>
+          </tbody>
+        </table></div>
+        <p>A held MIDI note also keeps the network running. With free run and DAW playback both off, releasing the last held note allows the effect tails to decay.</p>
+        <figure class="screen">
+          <a class="figure-link" href="images/desktop-sequence.webp"><img src="images/desktop-sequence.webp" width="2176" height="766" alt="Plug-in Sequence editor with a 1 Hz step rate, two named steps and their individual fades beside the live scene slots." loading="lazy" decoding="async"></a>
+          <figcaption>At 1 Hz each step lasts one second. The 100 ms fade belongs to the incoming step. CLOSE VIEW returns to the performance surface while the sequence keeps playing.</figcaption>
+        </figure>
+
+        <h2 id="editor">Mouse and keyboard controls</h2>
+        <p>The left pane corresponds to Thor’s upper performance screen. The right pane corresponds to its lower controls. Open <strong>Mix → Sends</strong>, for example, and switch the performance view to <strong>Meters</strong> to watch the result while riding a send. Drag the window edge to resize the editor in a host that supports resizing.</p>
+        <div class="table-scroll"><table>
+          <thead><tr><th scope="col">Where</th><th scope="col">Gesture</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Nodes → Edit</th><td>Drag a parameter’s label or value for a relative adjustment. Click or drag the rail to set an absolute value. Double-click to restore its default.</td></tr>
+            <tr><th scope="row">Mixer / Sends</th><td><kbd>Shift</kbd>-click two or more faders, then drag one to move the selection. Shift-click again to unlink a fader. <kbd>Esc</kbd> clears the selection.</td></tr>
+            <tr><th scope="row">Relay</th><td>Press a trace for a momentary hold. <kbd>Shift</kbd>-click to latch a node while you play another. Shift-click again to release it. Latches survive closing the editor. FIZR’s Pause or Panic clears them.</td></tr>
+            <tr><th scope="row">Focused editor</th><td><kbd>Tab</kbd> and <kbd>Shift</kbd>+<kbd>Tab</kbd> move focus. <kbd>Enter</kbd> activates a button. Left and Right adjust a focused parameter. <kbd>Esc</kbd> backs out of a detail view.</td></tr>
+          </tbody>
+        </table></div>
+        <p><strong>Setup → Settings → Helper Text</strong> toggles the gesture hints. The preference is shared across VST3 and CLAP instances on the same user account.</p>
+
+        <p>In <strong>Nodes → Edit → Copy To</strong>, choose a numbered destination under <strong>Paste</strong> or <strong>Paste with Variation</strong>. Read the line below Variation Range to confirm the destination and the result. An exact repeat reads <strong>Already matches</strong>. You can paste to several nodes before choosing <strong>Done</strong>. Copy To in the sound browser copies the sound currently assigned to the node.</p>
+
+        <h2 id="automation">Record a gesture or automate a track</h2>
+        <p><strong>To take a gesture to Thor</strong>, save or select a scene and choose <strong>Control Clip</strong>. Select one of its four clips, set the length, then press <strong>Record</strong>. Recording starts at zero. Move a send or a node parameter and release it. On the next pass you hear that move and can layer another while recording stays armed. Use <strong>Stop Rec</strong> to finish. <strong>Edit Controls</strong> returns to the last editable panel.</p>
+        <figure class="screen">
+          <a class="figure-link" href="images/desktop-recording.webp"><img src="images/desktop-recording.webp" width="2176" height="766" alt="Clip 4 recording with the matrix visible, a pink Stop Rec button and live Gain and Mod values above their stored bases." loading="lazy" decoding="async"></a>
+          <figcaption>Clip 4 is recording two route controls. Mint values show the automation playing back. The pink STOP REC button ends the take from the Patch editor.</figcaption>
+        </figure>
+        <p><strong>To place a change at a bar in the DAW</strong>, use a host automation lane for the FIZR parameter, or a MIDI track for timed node strikes. The DAW stores those events with the session. Control Clips store gestures made in the FIZR editor with the scene. The main output level is available to host automation and stays outside Control Clips.</p>
+        <p><strong>To keep the sound as audio</strong>, record or render the instrument track in the DAW. To keep the patch editable on Thor, export a <code>.fizr</code> file using <strong>Setup → Save As</strong>. See <a href="projects.html#exchange">Move a project between Thor and the plug-in</a>.</p>
+        <nav class="chapter-nav" aria-label="Adjacent chapters">
+          <a href="interface.html" rel="prev">← Interface</a>
+          <a href="matrix.html" rel="next">Matrix →</a>
+        </nav>
+      </main>
+      <nav class="toc" aria-label="On this page">
+        <h2>On this page</h2>
+        <ul>
+          <li><a href="#install">Install</a></li>
+          <li><a href="#play">First sound and MIDI</a></li>
+          <li><a href="#transport">Transport</a></li>
+          <li><a href="#editor">Mouse and keyboard</a></li>
+          <li><a href="#automation">Recording and automation</a></li>
+        </ul>
+      </nav>
+    </div>
+    <dialog class="lightbox" aria-label="Enlarged manual figure">
+      <form method="dialog"><button type="submit" autofocus>Close image</button></form>
+      <img alt="">
+    </dialog>
+  </body>
+</html>

@@ -4,7 +4,7 @@ s3g FIZR is distributed under the [BSD 3-Clause License](LICENSE).
 
 ## IBM Plex Mono
 
-FIZR includes IBM Plex Mono Regular and Medium, and the manual uses Regular.
+The Thor app and plug-ins include IBM Plex Mono Regular and Medium. The manual uses Regular.
 Copyright © 2017 IBM Corp., with reserved font name “Plex”. The fonts are
 distributed under the SIL Open Font License 1.1.
 [App font license](assets/fonts/OFL.txt) · [Manual font license](docs/assets/fonts/OFL.txt)
@@ -37,3 +37,13 @@ The manual stylesheet, image viewer, and Thor drawing also adapt the TRKR manual
 
 Copyright © 2026 Shawn Greenlee. The derived source and manual assets use the
 [BSD 3-Clause License](LICENSE).
+
+## VST3 and CLAP plug-ins
+
+The plug-in build uses the [CLAP SDK](https://github.com/free-audio/clap) and
+[clap-wrapper](https://github.com/free-audio/clap-wrapper) to build the CLAP and
+self-contained VST3, and [VSTGUI](https://github.com/steinbergmedia/vstgui) to
+draw the editor. The VST3 target uses Steinberg’s MIT-licensed
+[VST 3.8 SDK](https://github.com/steinbergmedia/vst3sdk).
+The plug-in build copies the upstream license files from its pinned dependencies
+into the distribution. VST is a trademark of Steinberg Media Technologies GmbH.

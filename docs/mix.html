@@ -15,6 +15,7 @@
       <nav class="top-nav" aria-label="Manual chapters">
         <a href="index.html">Start</a>
         <a href="interface.html">Interface</a>
+        <a href="plugin.html">Plug-in</a>
         <a href="matrix.html">Matrix</a>
         <a href="nodes.html">Nodes</a>
         <a href="mix.html" aria-current="page">Mix</a>
@@ -33,14 +34,15 @@
         <p>Set <strong>OUTPUT</strong> low when trying a new patch. Use <strong>REGEN</strong> to change how readily a loop sustains, and use <strong>OUTPUT</strong> to change how loudly you hear it. <strong>PANIC</strong> stops playback and clears the feedback memory.</p>
 
         <h2 id="mixer">Eight-node mixer</h2>
-        <p>Choose <strong>MIX</strong> in the top navigation row to open the eight strips on the upper screen. Put a finger on each fader you want to move. You can ride several node levels and MAIN together. Each finger keeps its original fader until you lift, even if you cross into another strip. Double-tap a fader to recall its default. Tap <strong>M</strong> to mute a node’s contribution to the stereo output. Tap <strong>S</strong> to hear just the soloed nodes. You can solo several at once, and a muted node continues feeding its matrix connections.</p>
+        <p>Choose <strong>MIX</strong> in the top navigation row to open the eight strips on the upper screen. On Thor, put a finger on each fader you want to move. You can ride several node levels and MAIN together. Each finger keeps its original fader until you lift, even if you cross into another strip. Double-tap a fader to recall its default. Tap <strong>M</strong> to mute a node’s contribution to the stereo output. Tap <strong>S</strong> to hear just the soloed nodes. You can solo several at once, and a muted node continues feeding its matrix connections.</p>
         <figure class="screen">
           <a class="figure-link" href="images/mixer.webp">
             <img src="images/mixer.webp" width="1920" height="1080" alt="Eight node faders, pan indicators, mute and solo buttons, and a main output strip." loading="lazy" decoding="async">
           </a>
           <figcaption>Each pan marker follows the node’s position in the stereo ring. Choose PAN to move the ring.</figcaption>
         </figure>
-        <p>In upper-screen focus, D-pad Left and Right select a node, Up and Down change its level, and B closes the mixer. The lower controls also edit the selected node. Tap <strong>CONTROL CLIP</strong> in the footer to open scene automation on the lower screen. The upper mixer stays playable. Choose one of the scene’s four slots to record a node fader, mute or solo. See <a href="scenes.html#control-clips">Recording a Control Clip</a> for both screen views. The <strong>MAIN</strong> fader sets your listening level across scenes and stays outside clip automation.</p>
+        <p>In the plug-in, <kbd>Shift</kbd>-click the mixer or send faders you want to link, then drag one to move them together from their current levels. Shift-click a fader again to unlink it, or press <kbd>Esc</kbd> in the mixer to clear the selection.</p>
+        <p>On Thor, in upper-screen focus, D-pad Left and Right select a node, Up and Down change its level, and B closes the mixer. The lower controls also edit the selected node. Tap <strong>CONTROL CLIP</strong> in the footer to open scene automation on the lower screen. The upper mixer stays playable. Choose one of the scene’s four slots to record a node fader, mute or solo. See <a href="scenes.html#control-clips">Recording a Control Clip</a> for both screen views. The <strong>MAIN</strong> fader sets your listening level across scenes and stays outside clip automation.</p>
 
         <h2 id="stereo-ring">Stereo ring</h2>
         <figure class="screen">
@@ -79,13 +81,13 @@
           </a>
           <figcaption>Filter movement changes what you hear while the feedback network keeps running.</figcaption>
         </figure>
-        <p><strong>FX → OUTPUT</strong> and <strong>SETUP → OUTPUT</strong> open the same <strong>MAIN</strong> level control and audio readouts. Main stays at your chosen level when recalling scenes.</p>
+        <p>Open <strong>FX → OUTPUT</strong> for the <strong>MAIN</strong> level, peak and limiter readings. On Thor, <strong>SETUP → OUTPUT</strong> opens the same page with device audio status. The plug-in shows the host sample rate and block size. Main stays at your chosen level when recalling scenes.</p>
 
         <figure class="screen">
           <a class="figure-link" href="images/output.webp">
             <img src="images/output.webp" width="1240" height="1080" alt="Output shows main level, sample rate, stream state, peak level, limiter reduction and underruns." loading="lazy" decoding="async">
           </a>
-          <figcaption>Output shows main level, sample rate, stream state, peak level, limiter reduction and underruns.</figcaption>
+          <figcaption>Thor Output shows main level, sample rate, stream state, peak level, limiter reduction and underruns.</figcaption>
         </figure>
         <h2 id="analysis">Meters and spectrogram</h2>
         <figure class="screen">

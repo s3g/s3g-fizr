@@ -15,6 +15,7 @@
       <nav class="top-nav" aria-label="Manual chapters">
         <a href="index.html">Start</a>
         <a href="interface.html">Interface</a>
+        <a href="plugin.html">Plug-in</a>
         <a href="matrix.html" aria-current="page">Matrix</a>
         <a href="nodes.html">Nodes</a>
         <a href="mix.html">Mix</a>
@@ -31,7 +32,7 @@
         <h2 id="grid">Grid</h2>
         <p>Read a cell as source column to destination row. For example, <strong>S1 → D2</strong> sends node 1 into node 2. Add the reverse route to create a loop between the two. The diagonal feeds each node back into itself.</p>
         <p>Select <strong>BRUSH</strong> or <strong>ROUTE</strong> on either screen. In Brush, tap or drag across grid cells to stamp gain and modulation together. Adjust the two lower sliders to prepare the next stroke. In Route, tap a cell to select it, then drag vertically to trim its gain or modulation. The two sliders now edit that connection. Its source and destination appear above the controls.</p>
-        <p><strong>GAIN</strong> and <strong>MOD</strong> choose the value shown on the grid and adjusted by a vertical trim or the left stick. <strong>FLIP</strong> reverses the sign and <strong>CLEAR</strong> zeros that value for the current Brush or Route target. The physical <kbd>X</kbd> button erases both values on a route in matrix focus.</p>
+        <p><strong>GAIN</strong> and <strong>MOD</strong> choose the value shown on the grid and adjusted by a vertical trim or the left stick on Thor. <strong>FLIP</strong> reverses the sign and <strong>CLEAR</strong> zeros that value for the current Brush or Route target. The physical <kbd>X</kbd> button erases both values on a route in matrix focus.</p>
 
         <h2 id="xy-pad">XY pad</h2>
         <div class="table-scroll">
@@ -39,7 +40,7 @@
           <thead><tr><th scope="col">Mode</th><th scope="col">Use</th></tr></thead>
           <tbody>
             <tr><td>BRUSH</td><td>Set gain on the horizontal axis and modulation on the vertical axis. Every painted cell reuses those values until you move the pad again.</td></tr>
-            <tr><td>ROUTE</td><td>Choose a cell or wire and drag from its current values. The right-stick click zeros gain and modulation for that route.</td></tr>
+            <tr><td>ROUTE</td><td>Choose a cell or wire and drag from its current values. On Thor, click the right stick to zero gain and modulation for that route.</td></tr>
           </tbody>
         </table>
         </div>
@@ -71,7 +72,7 @@
           <li><strong>MID / MODERATE</strong> gives each node two or three cross-routes. Rolling or swinging modulation, two-hop relays and medium delays leave space between events.</li>
           <li><strong>LOW / SLOW</strong> gives each node one cross-route. Continuous motion, gentle reaction and longer returns let a carrier swell or drift. The relay catches or passes a touch in a single hop.</li>
         </ul>
-        <p>Roll during playback to hear the change, or press <strong>RUN</strong> after rolling while stopped. <strong>UNDO RND</strong> recalls the patch before the last roll. <strong>ROUTE FADE</strong> sets how quickly the matrix connections change. A roll edits the working patch. Use <strong>SCENES → SAVE</strong> to keep it in a scene. A roll can add one granular processor. HIGH favors a Pulsar insert, MID a Grains insert and LOW a Weave return with two sends. Finish recording a Control Clip before choosing a whole-instrument profile. On playback its existing automation still addresses the same controls.</p>
+        <p>During playback, a whole-instrument or Routes + Nodes roll strikes all eight nodes again. Undoing it also re-strikes the network. Press <strong>RUN</strong> after rolling while stopped. <strong>UNDO RND</strong> recalls the patch before the last roll. <strong>ROUTE FADE</strong> sets how quickly the matrix connections change. A roll edits the working patch. Use <strong>SCENES → SAVE</strong> to keep it in a scene. A roll can add one granular processor. HIGH favors a Pulsar insert, MID a Grains insert and LOW a Weave return with two sends. Finish recording a Control Clip before choosing a whole-instrument profile. On playback its existing automation still addresses the same controls.</p>
         <p>Choose <strong>ROUTES + NODES</strong> in the same menu for the original network roll. To change just the insert chains and cables, use <a href="nodes.html#inserts">NODES → INSERT → RND BAY</a>.</p>
 
         <h2 id="structure">Choose a patch structure</h2>
@@ -116,7 +117,7 @@
         <p>Start with a wire from node 1 to node 2. Choose EDGE, raise DEPTH, and strike node 1. Lower THRESHOLD until lighter hits open the wire. ATTACK sets how quickly the detector responds and RELEASE controls how long it takes to settle. Watch the wire in <strong>WIRES → MOD</strong> to see its effective strength.</p>
 
         <nav class="chapter-nav" aria-label="Adjacent chapters">
-          <a href="interface.html" rel="prev">← Interface</a>
+          <a href="plugin.html" rel="prev">← Plug-in</a>
           <a href="nodes.html" rel="next">Nodes →</a>
         </nav>
       </main>

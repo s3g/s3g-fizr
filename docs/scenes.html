@@ -15,6 +15,7 @@
       <nav class="top-nav" aria-label="Manual chapters">
         <a href="index.html">Start</a>
         <a href="interface.html">Interface</a>
+        <a href="plugin.html">Plug-in</a>
         <a href="matrix.html">Matrix</a>
         <a href="nodes.html">Nodes</a>
         <a href="mix.html">Mix</a>
@@ -29,8 +30,8 @@
         <p class="lead">Save a patch as a named scene, record its control movements, and use the sequencer to cut or fade between the results.</p>
 
         <h2 id="live-scenes">Live scenes</h2>
-        <p>Open <strong>SCENES → LIVE</strong>. Select an empty slot, tap <strong>SAVE</strong>, enter a name and confirm. Tap a saved slot to recall it, and use <strong>UPDATE</strong> to store an edit to that scene. <strong>DUPLICATE</strong> copies the selected scene, all four clips and the current clip selection to the first free slot. <strong>SAVE AS</strong> stores the current patch under a new name. Both actions add another page when the existing slots are full.</p>
-        <p>Use the <strong>‹</strong> and <strong>›</strong> arrows beside the eight scene pads to browse pages while the current scene plays. The fraction between the arrows shows the page you are viewing. Tap a named pad to recall it, or hold it for Recall, Rename and Delete.</p>
+        <p>Open <strong>SCENES → LIVE</strong>. Select an empty slot, tap <strong>SAVE</strong>, enter a name and confirm. The new scene uses the working sound and starts with four empty Control Clips. Tap a saved slot to recall it, and use <strong>UPDATE</strong> to store an edit to that scene. <strong>DUPLICATE</strong> copies the selected scene, all four clips and the current clip selection to the first free slot. <strong>SAVE AS</strong> from an occupied slot stores the current working patch under a new name and carries over that scene’s four clips. Both actions add another page when the existing slots are full.</p>
+        <p>Use the <strong>‹</strong> and <strong>›</strong> arrows beside the eight scene pads to browse pages while the current scene plays. The fraction between the arrows shows the page you are viewing. Tap a named pad to recall it, or use <strong>LIBRARY</strong> to rename or delete it. On Thor, you can also hold a named pad for those actions.</p>
         <figure class="screen">
           <a class="figure-link" href="images/scenes.webp"><img src="images/scenes.webp" width="1240" height="1080" alt="First of two scene pages, with the eight scene pads and navigation arrows on the right." loading="lazy" decoding="async"></a>
           <figcaption>Scene 02 is selected. Use the right-hand arrows to look through the library during playback.</figcaption>
@@ -74,6 +75,7 @@
         </figure>
         <p>Up to three independent feedback networks can sound during overlaps. With the editor closed, the upper patch shows the incoming scene as the previous one tails away. Edit main output or the step rate while the sequence runs. Editing the sounding patch ends the sequence and carries the edit forward.</p>
 
+        <p>In the plug-in, DAW Play and Stop can run and pause the network. The sequence keeps its own Step Rate in Hz. See <a href="plugin.html#transport">DAW, sequence and local transport</a> for how the three sets of controls interact.</p>
         <h2 id="control-clips">Control clips</h2>
         <figure class="screen">
           <a class="figure-link" href="images/clips.webp">
@@ -83,10 +85,10 @@
         </figure>
         <ol>
           <li>Save or recall a scene under <strong>SCENES → LIVE</strong>. Choose <strong>CONTROL CLIP</strong> at the right of the footer. Clip controls open on the lower screen. The upper mixer, pan ring, or other surface stays in place. The footer now reads <strong>BACK</strong>. Choose <strong>CLIP 1–4</strong> in the header. Each scene remembers its selected clip, and each clip has its own length, automation and recorded hits. Older projects and factory scenes open with their original recording in Clip 1.</li>
-          <li>Set <strong>CLIP LENGTH</strong> and tap <strong>RECORD</strong>. If you opened the clip from an editable page, its controls return as recording starts. From Setup or Scenes, choose <strong>EDIT CONTROLS</strong> to return to a parameter editor. Paint or trim a route, adjust a node or motion control, rotate the stereo pan ring, mute a strip, raise a node’s reverb send, or change the delay time.</li>
+          <li>Set <strong>CLIP LENGTH</strong> and tap <strong>RECORD</strong>. If you opened the clip from an editable page, its controls return as recording starts. From Setup, Scenes, or FX → Output, choose <strong>EDIT CONTROLS</strong> to return to a parameter editor. Paint or trim a route, adjust a node or motion control, rotate the stereo pan ring, mute a strip, raise a node’s reverb send, or change the delay time.</li>
           <li>Tap a different clip during playback to start it from the beginning on the same patch. Choosing an empty clip gives you the scene without clip automation. Finish recording before changing slots. <strong>CLEAR CLIP</strong> clears the selected slot.</li>
           <li>The header’s <strong>PARAMS</strong> count shows how many distinct controls the selected clip automates, including during recording and playback. Multiple moves on one fader count once. Timed strikes and relay triggers have a separate <strong>HITS</strong> count below.</li>
-          <li>Use <strong>BACK TO CLIP</strong> to check the playhead and <strong>EDIT CONTROLS</strong> to return to the editor. In a node’s sound editor, Control Clip opens on the lower screen so you can keep adjusting the engine above. Tap <strong>STOP REC</strong> in the Patch, Nodes, Motion, Mix or FX editor header, or on the clip page, to save the automation. <strong>REWIND</strong> returns a playing clip to its start.</li>
+          <li>Use <strong>BACK TO CLIP</strong> to check the playhead and <strong>EDIT CONTROLS</strong> to return to the editor. In a node’s sound editor, Control Clip opens on the lower screen so you can keep adjusting the engine above. Tap <strong>STOP REC</strong> in the Patch, Nodes, Motion, Mix or FX editor header, or on the clip page, to save the automation. <strong>REWIND</strong> restarts an enabled clip with recorded gestures during live playback. Finish recording or leave Sequence before using it.</li>
         </ol>
         <div class="screen-pair">
           <figure class="screen">
@@ -103,6 +105,7 @@
         <p>A new gesture replaces that control’s previous movement. <strong>UNDO GESTURE</strong>
         reverses the latest gesture during recording. In matrix focus, <kbd>Select</kbd> also
         undoes a gesture. In panel focus, it adjusts or activates the focused control.</p>
+        <p>Gestures recorded with FIZR’s recorder travel with the scene in a <code>.fizr</code> file. The plug-in also exposes parameters to <a href="plugin.html#automation">DAW automation</a>.</p>
         <p>Each sounding scene runs its selected clip during a sequence crossfade. The Sequence page
         shows the playing scene and the step selected for editing.</p>
         <nav class="chapter-nav" aria-label="Adjacent chapters">

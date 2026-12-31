@@ -41,7 +41,7 @@ final class FizrNodeSound {
         return changed;
     }
 
-    private boolean canVary(int n, int id) {
+    boolean canVary(int n, int id) {
         if ((kind == 2 || kind == 3) && independent && id == node(n, TUNE)) return false;
         if (id == ext(n, WORD) || id == ext(n, DIVIDE)) return false;
         if (id >= DETAIL && id < BUS_SEND)
@@ -49,7 +49,7 @@ final class FizrNodeSound {
         return true;
     }
 
-    private static int[] controls(int n, int kind) {
+    static int[] controls(int n, int kind) {
         int[] base = baseControls(n,kind), extra = ENGINE_FIELDS[kind];
         int[] ids = java.util.Arrays.copyOf(base,base.length+extra.length);
         for(int i=0;i<extra.length;i++) ids[base.length+i]=ext(n,extra[i]);

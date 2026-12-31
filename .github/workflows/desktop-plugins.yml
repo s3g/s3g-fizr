@@ -1,0 +1,30 @@
+name: FIZR plug-ins
+on:
+  workflow_dispatch:
+  push:
+    paths: ['desktop/**', 'native/**', 'src/com/s3g/fizr/**', 'scripts/package-fizr-plugin-*.py', '.github/workflows/desktop-plugins.yml']
+  pull_request:
+    paths: ['desktop/**', 'native/**', 'src/com/s3g/fizr/**', 'scripts/package-fizr-plugin-*.py', '.github/workflows/desktop-plugins.yml']
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-2022]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: cmake -S desktop -B build/desktop -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build build/desktop --config Release --target desktop_host_test project_audio_test project_exchange_test --parallel 3
+      - run: ctest --test-dir build/desktop -C Release --output-on-failure
+      - if: runner.os == 'Windows'
+        run: python scripts/package-fizr-plugin-windows.py build/desktop build/windows-package
+      - uses: actions/upload-artifact@v6
+        with:
+          name: FIZR-plugin-${{ matrix.os }}
+          if-no-files-found: error
+          path: ${{ runner.os == 'Windows' && 'build/windows-package' || 'build/desktop/plugins' }}

@@ -1,0 +1,55 @@
+s3g FIZR plugin for macOS
+VST3 and CLAP • Apple silicon and Intel • macOS 11 or later
+The enclosed Package.version gives the version your DAW will report.
+
+INSTALL
+1. Quit the DAW. Double-click the ZIP in Finder and open the extracted folder.
+   Keep Install FIZR Plugin.command beside Plugins, Checksums and Package.version.
+2. Double-click Install FIZR Plugin.command. In Terminal press Return for both
+   formats, or type 2 for VST3 only or 3 for CLAP only, then press Return.
+3. The plugin bundles are ad-hoc signed and this installer is not notarized.
+   If macOS blocks opening the installer because it cannot verify the developer,
+   and you trust the sender, open System Settings → Privacy & Security, find the
+   entry for this installer and choose Open Anyway if offered. On older macOS,
+   use System Preferences → Security & Privacy → General. If Terminal asks to
+   read Downloads, allow it to read the extracted package. For a damaged-file
+   or malware alert, stop and report the exact message.
+4. Look for “Installed” in Terminal. Reopen your DAW and rescan instruments.
+   Insert s3g FIZR on a stereo instrument track. REAPER can test both formats.
+   Hosts need VST3 or CLAP instrument support. An Audio Unit is not included.
+
+The installer uses your account's Library. No administrator password, developer
+tools or network connection is needed. It verifies each bundle and removes the
+download quarantine attribute only from its verified install copy. If the Mac
+has a managed policy that prevents approval, report that to the sender.
+
+FIRST SOUND AND RECALL  (about five minutes)
+• Start a new DAW session. Load the VST3, click Run, then Nodes → 1 → Strike.
+  You should hear the patch and see activity on Wires or Meters.
+• Use Setup → Load Project to open Examples/Hollow Exchange.fizr. Change a
+  node or mixer value and save the DAW session. Close and reopen the session.
+  Confirm the value is recalled and the instrument still makes sound.
+• Use Setup → Save As to write a separate .fizr file. On another track load
+  the CLAP and open that file. Check the sound and the value you edited.
+• If you have Thor, open your saved copy there, edit it, save a new copy and
+  reopen it in the plugin. The illustrated guide starts at docs/plugin.html.
+
+WHERE FILES GO / ROLL BACK
+In Finder use Go → Go to Folder and paste either folder:
+  ~/Library/Audio/Plug-Ins/VST3
+  ~/Library/Audio/Plug-Ins/CLAP
+The installed names are s3g FIZR.vst3 and s3g FIZR.clap. If a previous FIZR
+bundle is replaced, the installer prints its dated backup folder under:
+  ~/Library/Application Support/s3g FIZR/Plugin Backups
+To roll back, quit the DAW, move the installed FIZR bundle(s) to Trash, and
+copy the matching previous bundle(s) from that backup into their original
+format folders. Rescan. For a first-time uninstall, just remove the installed
+FIZR bundle(s). Your .fizr projects and DAW sessions are separate files.
+
+PLEASE REPORT
+Mac model / Intel or Apple silicon:
+macOS version / DAW and version:
+Fresh install or upgrade / formats tested:
+Did Finder open the installer? Any approval prompt or scan error (exact text)?
+Did each format scan, open its editor and produce sound?
+Did the DAW session and the portable .fizr reopen with your edit?

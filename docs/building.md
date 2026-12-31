@@ -2,7 +2,7 @@
 
 [README](../README.md)
 
-## Prerequisites
+## Thor prerequisites
 
 Install Bash, CMake 3.22 or later, JDK 17, `zip`, Android Platform 34,
 Android Build Tools 34.0.0, and Android NDK 30.0.16248370. Use
@@ -50,10 +50,41 @@ Pass a folder to keep screenshots of the tested panels.
 ./scripts/test-panel-thor.sh /tmp/fizr-panels
 ```
 
+## Build the VST3 and CLAP plug-ins
+
+From the repository root, configure the `desktop` project with CMake 3.25 or later, Git and JDK 17 or later. On macOS use the Xcode command line tools. On Windows x64 use Visual Studio 2022 with Desktop development with C++. The first configure fetches the pinned plug-in SDKs.
+
+```sh
+cmake -S desktop -B build/desktop -DCMAKE_BUILD_TYPE=Release
+cmake --build build/desktop --config Release --target desktop_host_test project_audio_test project_exchange_test --parallel
+ctest --test-dir build/desktop -C Release --output-on-failure
+```
+
+Look in `build/desktop/plugins` for the VST3 and CLAP builds. A multi-configuration generator can add a `Release` subdirectory. See the [plug-in manual](plugin.html#install) for installation and first sound.
+
 ## Preview the manual
 
 Run a local static server and open the address it prints.
 
 ```sh
 python3 -m http.server 8000 --bind 127.0.0.1 --directory docs
+```
+
+### Package the plug-ins
+
+Build the Release configuration with both architectures by adding
+`-DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"` to the configure command. Run the tests
+above to generate the example project. Then run the following from the repository root.
+
+```sh
+python3 scripts/package-fizr-plugin-macos.py build/desktop build/plugin-releases --release
+```
+
+This writes a local ZIP and SHA-256 file. The ZIP contains the per-user installer,
+both plug-in formats, a playable project, the illustrated manual and the test checklist.
+
+On Windows x64, run the same build and tests, then package the experimental binaries with the manual, fonts, license notices and example project.
+
+```sh
+python scripts/package-fizr-plugin-windows.py build/desktop build/plugin-releases
 ```

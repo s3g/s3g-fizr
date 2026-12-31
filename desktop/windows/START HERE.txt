@@ -1,0 +1,21 @@
+s3g FIZR plugin for Windows x64 · EXPERIMENTAL
+VST3 and CLAP stereo instrument
+
+1. Close your DAW and extract the entire ZIP.
+2. For VST3, copy the whole “s3g FIZR.vst3” folder from VST3 into
+   C:\Program Files\Common Files\VST3\
+3. For CLAP, copy the whole “s3g FIZR” folder from CLAP into
+   C:\Program Files\Common Files\CLAP\
+   Keep Fonts and Licenses beside the .clap file. You may also use a CLAP
+   folder your DAW is already configured to scan.
+4. Reopen your 64-bit DAW, rescan instruments and insert s3g FIZR on a stereo
+   instrument track. Select Run, then Nodes → 1 → Strike. Setup → Load Project
+   opens the included Examples/Hollow Exchange.fizr.
+
+The experimental build is checked on a Windows runner. Hands-on Windows DAW
+testing is still needed. Please report the Windows version, DAW, plugin format
+and steps to reproduce at https://github.com/s3g/s3g-fizr/issues.
+
+To uninstall, close the DAW and remove the FIZR folders you copied.
+Your .fizr projects and saved DAW sessions are separate. The manual starts
+at docs/plugin.html.

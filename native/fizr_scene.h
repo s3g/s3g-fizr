@@ -50,6 +50,7 @@ public:
         auto& lead = decks_[lead_];
         if (lead.slot != slot) lead.setClip(slot);
         lead.base = patch;
+        lead.liveHold = 0;
         lead.engine.setPatch(patch, routeFadeFrames, fadeChangedRoutes);
         lead.needsClipUpdate = true;
         lead.loaded = true;
@@ -91,6 +92,11 @@ public:
     void resetSignal() noexcept {
         for (int i = 0; i < DeckCount; ++i) {
             auto& deck = decks_[i];
+            if (deck.liveHold) {
+                std::fill_n(deck.base.begin() + RelayHold, Nodes, 0.f);
+                deck.engine.setPatch(deck.base);
+                deck.liveHold = 0;
+            }
             deck.engine.resetSignal();
             deck.loaded = deck.loaded && i == lead_;
             deck.resetFade(i == lead_ ? 1. : 0.);
@@ -108,6 +114,20 @@ public:
         }
     }
 
+    // Desktop pointer gate. A slot change can move the held origin to a new lead deck.
+    void liveRelayHold(unsigned mask) noexcept {
+        auto& deck = decks_[lead_];
+        if (deck.liveHold == mask) return;
+        deck.liveHold = mask;
+        auto applied = deck.engine.controls();
+        for (int n = 0; n < Nodes; ++n) {
+            const float gate = float((mask >> n) & 1u);
+            applied[RelayHold+n] = deck.base[RelayHold+n] = gate;
+        }
+        deck.engine.setPatch(applied);
+        deck.needsClipUpdate = true;
+    }
+
     void strike(unsigned mask, bool fracture) noexcept { gesture(fracture ? FractureEvent : StrikeEvent, mask); }
     void cut(unsigned mask) noexcept { gesture(CutEvent, mask); }
 
@@ -118,6 +138,7 @@ public:
     }
     void restartClip() noexcept { decks_[lead_].setClip(decks_[lead_].slot,true); }
 
+    int leadSlot() const noexcept { return decks_[lead_].slot; }
     int playingClipVariant() const noexcept { return decks_[lead_].clipVariant; }
 
     int playingClipSlot() const noexcept {
@@ -217,7 +238,7 @@ private:
     struct Deck {
         Engine engine;
         Patch base{};
-        unsigned clipVersion = 0;
+        unsigned clipVersion = 0, liveHold = 0;
         int slot = -1, clipVariant = 0, clipFrame = 0, clipCountdown = 0;
         bool needsClipUpdate = false, hadClip = false;
         double power = 0, target = 0, delta = 0;
@@ -353,6 +374,7 @@ private:
         // deck here, while leaving its own recorded holds under clip control.
         if (next!=lead_ && outgoingLead.engine.heldOrigins(outgoingLead.base)) {
             std::fill_n(outgoingLead.base.begin()+RelayHold,Nodes,0.f);
+            outgoingLead.liveHold=0;
             auto applied=outgoingLead.engine.controls();
             std::fill_n(applied.begin()+RelayHold,Nodes,0.f);
             outgoingLead.engine.setPatch(applied);
@@ -362,6 +384,7 @@ private:
         if (!incoming.loaded || incoming.base != patch || incoming.slot != slot) {
             incoming.engine.startScene(patch);
             incoming.base = patch;
+            incoming.liveHold = 0;
             incoming.loaded = true;
             incoming.hadClip = false;
         }
