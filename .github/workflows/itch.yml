@@ -166,6 +166,6 @@ jobs:
           for channel in $CHANNELS; do
             tool/butler push "${flags[@]}" "$channel" "$TARGET:$channel"
             if [[ -n "$BUTLER_API_KEY" ]]; then
-              echo "Synced `$TARGET:$channel` ($VERSION)." >> "$GITHUB_STEP_SUMMARY"
+              printf 'Synced `%s:%s` (%s).\n' "$TARGET" "$channel" "$VERSION" >> "$GITHUB_STEP_SUMMARY"
             fi
           done
