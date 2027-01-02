@@ -132,7 +132,7 @@ class Instrument {
     void gesture(int id, int value, int type, bool captureUnchanged = false);
     void strike(int node, bool fracture = false);
     void notifyChange(bool params);
-    void relayTouch(int node, int ms);
+    void relayTouch(int node, int ms, unsigned others = 0);
     void toggleRelayHold(int node, int ms);
     void clearRelay();
     int relayLength(int node) const { return relayDuration[node]; }
@@ -163,9 +163,9 @@ class Instrument {
     std::atomic<int> routeFadeMs{80};
     std::atomic<bool> nodeOutputs{false}; // DAW instance only, independent of the patch and scene.
     int playTick() const;
-    void releaseRelay() {
-        recordHold(latchedRelay);
-        relayMask.store(latchedRelay);
+    void releaseRelay(unsigned others = 0) {
+        recordHold(latchedRelay | others);
+        relayMask.store(liveHoldMask);
         host->request_process(host);
     }
     fizr::WireScope scope;

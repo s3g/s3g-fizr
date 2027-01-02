@@ -1,6 +1,7 @@
 #include "instrument.h"
 #include "surface.h"
 #include "vstgui/lib/cframe.h"
+#include "vstgui/lib/platform/iplatformframe.h"
 #include "vstgui/lib/vstguiinit.h"
 #include <cstring>
 #ifdef __APPLE__
@@ -94,14 +95,15 @@ void release() {
 struct Editor {
     Surface *surface;
     CFrame *frame;
+    TouchInput touch;
     bool attached = false;
     uint32_t w = W, h = H;
-    explicit Editor(Instrument &f) {
+    explicit Editor(Instrument &f) : surface(makeSurface(f)), touch(*surface) {
         frame = new CFrame({0, 0, W, H}, nullptr);
-        surface = makeSurface(f);
         frame->addView(surface);
     }
     ~Editor() {
+        touch.detach();
         if (attached)
             frame->close();
         else
@@ -167,6 +169,7 @@ const clap_plugin_gui_t gui = {
         e->h = h;
         e->frame->setSize(w, h);
         double scale = thorLayout::zoom(w, h);
+        e->touch.zoom = scale;
         e->frame->setTransform(CGraphicsTransform().scale(scale, scale));
         e->frame->invalid();
         return true;
@@ -176,10 +179,13 @@ const clap_plugin_gui_t gui = {
         if (!e || e->attached || !parent || !supported(p, parent->api, false))
             return false;
 #ifdef __APPLE__
-        return e->attached = e->frame->open(parent->cocoa, PlatformType::kNSView);
+        e->attached = e->frame->open(parent->cocoa, PlatformType::kNSView);
 #else
-        return e->attached = e->frame->open(parent->win32, PlatformType::kHWND);
+        e->attached = e->frame->open(parent->win32, PlatformType::kHWND);
 #endif
+        if (e->attached)
+            e->touch.attach(e->frame->getPlatformFrame()->getPlatformRepresentation());
+        return e->attached;
     },
     [](const clap_plugin_t *, const clap_window_t *) { return false; },
     [](const clap_plugin_t *, const char *) {},
@@ -198,6 +204,7 @@ const clap_plugin_gui_t gui = {
         auto *e = get(p);
         if (!e)
             return false;
+        e->touch.cancel();
         e->surface->suspend();
         e->frame->setVisible(false);
         e->surface->setVisible(false);

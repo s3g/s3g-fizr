@@ -513,8 +513,18 @@ int main(int argc, char **argv) {
                   "Undo lost another gesture");
             instrument->beginClipGesture();
             instrument->relayTouch(4, 60);
+            instrument->relayTouch(7, 120, 1u << 4);
+            instrument->process(process);
+            int firstLift = instrument->playTick();
+            instrument->releaseRelay(1u << 7);
+            check(instrument->take().lanes.at(RelayHold + 4).at(stamp) == 1 &&
+                      instrument->take().lanes.at(RelayHold + 4).at(firstLift) == 0 &&
+                      instrument->take().lanes.at(RelayHold + 7).rbegin()->second == 1,
+                  "Lifting the first Relay contact released another row");
             instrument->process(process);
             instrument->releaseRelay();
+            check(instrument->take().lanes.at(RelayHold + 7).rbegin()->second == 0,
+                  "The last Relay contact remained held");
             instrument->toggleRecord();
             instrument->process(process);
             check(instrument->playTick() > stamp, "Stop recording restarted the live scene");

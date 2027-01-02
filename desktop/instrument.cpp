@@ -313,12 +313,12 @@ void Instrument::strike(int n, bool fracture) {
     }
     host->request_process(host);
 }
-void Instrument::relayTouch(int n, int ms) {
+void Instrument::relayTouch(int n, int ms, unsigned others) {
     if (n < 0 || n >= Nodes)
         return;
     relayDuration[n] = std::clamp(ms, RelayMinMs, RelayMaxMs);
     recordHit(RelayEventBase + relayDuration[n], 1 << n);
-    recordHold(latchedRelay | (1u << n));
+    recordHold(latchedRelay | others | (1u << n));
     relayMask.store(liveHoldMask);
     relayHits[n].store(std::clamp(ms, RelayMinMs, RelayMaxMs));
     host->request_process(host);

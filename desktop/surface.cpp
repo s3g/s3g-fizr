@@ -23,6 +23,11 @@
 #include <fstream>
 
 namespace desktop {
+#ifdef __APPLE__
+float penPressure(uint64_t);
+#else
+static float penPressure(uint64_t) { return -1; }
+#endif
 using namespace VSTGUI;
 using namespace fizr;
 namespace {
@@ -303,7 +308,7 @@ class ThorSurface final : public Surface {
             return;
         // Some hosts defer main-thread callbacks while a window is open.
         f.finishLaunch();
-        if (seenLaunch != f.launchGeneration && drag == Drag::None && !nameEdit) {
+        if (seenLaunch != f.launchGeneration && !busy() && !nameEdit) {
             seenLaunch = f.launchGeneration;
             emptySlot = -1;
             scenePage = std::max(0, currentSlot()) / 8;
@@ -317,7 +322,7 @@ class ThorSurface final : public Surface {
         const auto serial = f.editSerial();
         // Keep automation, meter decay, short-lived feedback and wire ramps
         // animated. Park static surfaces between input or project changes.
-        if (f.running.load() || f.manual() || f.recording() || drag != Drag::None ||
+        if (f.running.load() || f.manual() || f.recording() || busy() ||
             imported != f.current().project || serial != displaySerial ||
             f.meters[AudioMeters].load(std::memory_order_relaxed) > .0001f ||
             shownRecording != f.recording() || settingsOpen)
@@ -335,10 +340,10 @@ class ThorSurface final : public Surface {
             }
             rebuild();
         }
-        if (view == View::Sound && drag == Drag::None &&
+        if (view == View::Sound && !busy() &&
             (shownKind != val(nodeId(0)) || shownLink != independent()))
             rebuild();
-        if (drag == Drag::None &&
+        if (!busy() &&
             ((!clips && page == Page::Patch && patchTab == 2 && shownEffect != val(BusInsert)) ||
              (!clips && view == View::Bay && shownEffect != val(bay::slot(node(), insertSlot)))))
             rebuild();
@@ -362,9 +367,10 @@ class ThorSurface final : public Surface {
         invalid();
     }
     void draw(CDrawContext *c) override;
+    void contact(const Contact &) override;
     void onMouseDownEvent(MouseDownEvent &) override;
     bool navigate(char32_t key) {
-        if (drag != Drag::None || view == View::Delete || view == View::Name || confirmClear) return false;
+        if (busy() || view == View::Delete || view == View::Name || confirmClear) return false;
         if (key >= 'A' && key <= 'Z') key += 'a' - 'A';
         auto go = [&](Action action, int arg=0) { activate({{}, "", action, arg}); };
         auto section = [&](Page p) { go(Action::Page, int(p)); };
@@ -398,6 +404,14 @@ class ThorSurface final : public Surface {
     void onKeyboardEvent(KeyboardEvent &e) override {
         if (e.type != EventType::KeyDown || nameEdit || !getFrame() || getFrame()->getFocusView() != this)
             return;
+        if (busy()) {
+            if (e.virt == VirtualKey::Escape) {
+                finish();
+                invalid();
+                e.consumed = true;
+            }
+            return;
+        }
         if (!e.isRepeat && e.modifiers.is(ModifierKey::None) && navigate(e.character)) {
             e.consumed = true;
             return;
@@ -493,9 +507,13 @@ class ThorSurface final : public Surface {
     }
     void onMouseMoveEvent(MouseMoveEvent &) override;
     void onMouseUpEvent(MouseUpEvent &) override;
-    void onMouseCancelEvent(MouseCancelEvent &e) override {
-        finish();
+    void cancelMouse() override {
+        if (!pointers[0].busy()) return;
+        finish(pointers[0]);
         invalid();
+    }
+    void onMouseCancelEvent(MouseCancelEvent &e) override {
+        cancelMouse();
         e.consumed = true;
     }
 
@@ -566,16 +584,15 @@ class ThorSurface final : public Surface {
     std::shared_ptr<const Project> imported;
     unsigned generation = ~0u, seenLaunch = f.launchGeneration;
     int editStep = 0, stepPage = 0, pickStep = 0, manageSlot = -1, targetSlot = -1;
-    int selectedField = -1, variation = 8, nameMode = 0, pendingPan = -1, downJack = -1;
+    int selectedField = -1, variation = 8, nameMode = 0, pendingPan = -1;
     View copyReturn = View::Sound, nameReturn = View::Library;
     int copyNode = 0, copyKind = 0, copyScene = -1, copyPlaying = -1;
-    bool copyFree = false, relativeDrag = false;
+    bool copyFree = false;
     std::vector<int> copyValues;
     std::string pasteStatus;
     bool copyCurrent() const {
         return node() == copyNode && currentSlot() == copyScene && copyPlaying == f.sounding.load();
     }
-    std::optional<Control> pressed;
     static bool sameButton(const Control &a, const Control &b) {
         return a.action == b.action && a.arg == b.arg && a.setting == b.setting && a.box == b.box;
     }
@@ -595,7 +612,6 @@ class ThorSurface final : public Surface {
     int keyboardControl = -1;
     std::vector<Control> controls;
     std::set<int> linkedFaders;
-    std::map<int, int> linkedStart;
     ScopeFrame wave{};
     Spectrum analyzer;
     std::array<Spectrum::Row, 8> spectra{};
@@ -613,13 +629,44 @@ class ThorSurface final : public Surface {
     void sampleMeters();
     void drawAnalysis(CDrawContext *);
     std::array<std::array<float, 96>, 8> relayTrace{};
-    int relayHead = 0, relayNode = -1;
-    enum class Drag { None, Slider, XY, Paint, Trim, Cable, BayCable, Pan, Relay } drag = Drag::None;
-    int dragId = -1, secondId = -1, source = -1, initial = 0, initialMod = 0, panNode = -1;
-    CRect dragBox{};
-    Style dragStyle = Style::Fader;
-    CPoint mouse{}, anchor{};
-    uint64_t painted = 0;
+    int relayHead = 0;
+    enum class Drag { None, Slider, XY, Paint, Trim, Cable, BayCable, Pan, Relay };
+    struct Pointer {
+        Drag drag = Drag::None;
+        std::optional<Control> pressed;
+        std::map<int, int> linkedStart;
+        int dragId = -1, secondId = -1, source = -1, initial = 0, initialMod = 0, panNode = -1;
+        int relayNode = -1, downJack = -1;
+        CRect dragBox{};
+        Style dragStyle = Style::Fader;
+        CPoint mouse{}, anchor{};
+        uint64_t painted = 0;
+        double panLastAngle = 0, panDegrees = 0;
+        bool panMoved = false, relativeDrag = false;
+        float pressure = -1;
+        bool busy() const { return drag != Drag::None || pressed.has_value(); }
+    };
+    std::array<Pointer, TouchInput::limit + 1> pointers{};
+    bool busy() const {
+        for (const auto &g : pointers) if (g.busy()) return true;
+        return false;
+    }
+    bool dragging(Drag kind) const {
+        for (const auto &g : pointers) if (g.drag == kind) return true;
+        return false;
+    }
+    bool ownedParam(int id) const {
+        if (id == -1) return false;
+        for (const auto &g : pointers)
+            if (g.dragId == id || g.secondId == id || g.linkedStart.count(id)) return true;
+        return false;
+    }
+    unsigned relayMask(const Pointer *except = nullptr) const {
+        unsigned mask = 0;
+        for (const auto &g : pointers)
+            if (&g != except && g.relayNode >= 0) mask |= 1u << g.relayNode;
+        return mask;
+    }
     SharedPointer<CNewFileSelector> picker;
     std::shared_ptr<int> life = std::make_shared<int>(0);
     int node() const { return route / 8; }
@@ -644,7 +691,7 @@ class ThorSurface final : public Surface {
             return bGain;
         if (id == brushY)
             return bMod;
-        return (id == dragId || id == secondId) ? f.value(id) : f.displayValue(id);
+        return ownedParam(id) ? f.value(id) : f.displayValue(id);
     }
     int minimum(int id) const {
         if (isMacro(id)) return 0;
@@ -860,8 +907,6 @@ class ThorSurface final : public Surface {
         chooseNode(sourceNode);
         pendingPan = -1;
     }
-    double panLastAngle = 0, panDegrees = 0;
-    bool panMoved = false;
     void drawGrid(CDrawContext *);
     void drawWires(CDrawContext *);
     void drawPad(CDrawContext *);
@@ -927,27 +972,26 @@ class ThorSurface final : public Surface {
         write(id, v, handEdit);
         end(id);
     }
-    void paint(int r) {
+    void paint(int r, float pressure = -1) {
+        if (ownedParam(r) || ownedParam(MotionOffset + r)) return;
         route = r;
-        set(route, bGain);
+        // Only a reported pen pressure scales the signed Grid brush gain.
+        set(route, pressure < 0 ? bGain : int(std::lround(bGain * std::clamp(pressure, 0.f, 1.f))));
         set(MotionOffset + route, bMod);
     }
-    void finish() {
-        pressed.reset();
-        if (drag == Drag::Relay) {
-            f.releaseRelay();
-            relayNode = -1;
-        }
-        for (auto [id, initialValue] : linkedStart)
-            end(id);
-        linkedStart.clear();
-        end(dragId);
-        end(secondId);
-        dragId = secondId = source = panNode = -1;
-        drag = Drag::None;
-        painted = 0;
+    void finish(Pointer &g) {
+        if (g.drag == Drag::Relay) f.releaseRelay(relayMask(&g));
+        for (auto [id, initialValue] : g.linkedStart) end(id);
+        end(g.dragId);
+        end(g.secondId);
+        g = {};
     }
-    void move(CPoint);
+    void finish() {
+        for (auto &g : pointers) if (g.busy()) finish(g);
+    }
+    void press(Pointer &, CPoint, bool shift, bool twice, float pressure);
+    void move(Pointer &, CPoint);
+    void lift(Pointer &, CPoint);
     void open(bool saving = false);
     std::string display(int id) const { return displayAt(id, val(id)); }
     std::string displayAt(int id, int v) const;
@@ -2302,7 +2346,10 @@ void ThorSurface::drawWires(CDrawContext *c) {
             prev = next;
         }
     }
-    if (source >= 0 && std::hypot(mouse.x - anchor.x, mouse.y - anchor.y) >= 7) {
+    for (const auto &g : pointers) {
+        if (g.source < 0 || std::hypot(g.mouse.x - g.anchor.x, g.mouse.y - g.anchor.y) < 7) continue;
+        int source = g.source;
+        auto mouse = g.mouse;
         const double startY = portY(source), endX = std::max(62., mouse.x);
         if (auto draft = owned(c->createGraphicsPath())) {
             draft->beginSubpath({62, startY});
@@ -2316,7 +2363,8 @@ void ThorSurface::drawWires(CDrawContext *c) {
     for (int i = 0; i < 8; ++i)
         for (int end = 0; end < 2; ++end) {
             double x = end ? 490 : 62, y = portY(i);
-            bool on = end ? i == node() : i == route % 8 || i == source;
+            bool on = end ? i == node() : i == route % 8;
+            if (!end) for (const auto &g : pointers) on |= i == g.source;
             CRect port{x - 6, y - 6, x + 6, y + 6};
             fill(c, port, back);
             edge(c, port, on ? hit : dim, on ? 1.2 : .8);
@@ -2342,7 +2390,7 @@ void ThorSurface::drawPad(CDrawContext *c) {
         label(c, {x, 89, x + 120, 119}, value, i == 0 ? polarity(g) : i == 1 ? polarity(m, true) : hit, 16);
     }
     fill(c, xy, plot);
-    edge(c, xy, drag == Drag::XY ? hit : rule);
+    edge(c, xy, dragging(Drag::XY) ? hit : rule);
     auto mid = xy.getCenter();
     double x = mid.x + 1.29 * g, y = mid.y - 1.29 * m;
     line(c, mid.x, xy.top, mid.x, xy.bottom, rule);
@@ -2667,7 +2715,7 @@ void ThorSurface::drawRelay(CDrawContext *c) {
     for (int n = 0; n < 8; ++n) {
         double y = 97 + 52 * n;
         int arrival = int(std::round(f.meters[RelayLights + n]));
-        bool held = relayNode == n || (f.relayHolds() & (1u << n));
+        bool held = (relayMask() | f.relayHolds()) & (1u << n);
         int ms = held ? f.relayLength(n) : std::abs(arrival);
         label(c, {22, y - 18, 50, y + 18}, number(n + 1), ms ? (arrival < 0 ? neg : pos) : dim, 15);
         line(c, 160, y, 932, y, (f.relayHolds() & (1u << n)) ? pos : rule);
@@ -2860,7 +2908,8 @@ void ThorSurface::draw(CDrawContext *c) {
           title, f.recording() && page != Page::Setup ? recordText : text, 12);
     for (const auto &a : controls) {
         drawControl(c, a);
-        if (pressed && sameButton(a, *pressed) && !disabled(a) && a.box.pointInside(mouse)) {
+        for (const auto &g : pointers) {
+            if (!g.pressed || !sameButton(a, *g.pressed) || disabled(a) || !a.box.pointInside(g.mouse)) continue;
             auto outline = a.box;
             outline.inset(1, 1);
             edge(c, outline, hit, 2);
@@ -3312,24 +3361,57 @@ int portAt(double y) {
     int i = int(std::round((y - 57) / 62));
     return i >= 0 && i < 8 && std::abs(y - portY(i)) < 26 ? i : -1;
 }
+void ThorSurface::contact(const Contact &e) {
+    auto &g = pointers[e.slot];
+    CPoint pos{e.x / scale, e.y / scale};
+    switch (e.phase) {
+    case Phase::Down: press(g, pos, false, e.twice, e.pressure); break;
+    case Phase::Move:
+        g.pressure = e.pressure;
+        if (g.pressed) g.mouse = pos;
+        else if (g.drag != Drag::None) move(g, pos);
+        break;
+    case Phase::Up: lift(g, pos); break;
+    case Phase::Cancel: finish(g); break;
+    }
+    invalid();
+}
 void ThorSurface::onMouseDownEvent(MouseDownEvent &e) {
-    if (!e.buttonState.isLeft())
-        return;
+    if (!e.buttonState.isLeft()) return;
+    press(pointers[0], {e.mousePosition.x / scale, e.mousePosition.y / scale},
+          e.modifiers.has(ModifierKey::Shift), e.clickCount == 2, penPressure(e.timestamp));
+    e.consumed = true;
+}
+void ThorSurface::onMouseMoveEvent(MouseMoveEvent &e) {
+    if (!pointers[0].busy()) return;
+    contact({Phase::Move, 0, e.mousePosition.x, e.mousePosition.y, int64_t(e.timestamp), penPressure(e.timestamp)});
+    e.consumed = true;
+}
+void ThorSurface::onMouseUpEvent(MouseUpEvent &e) {
+    if (!e.buttonState.isLeft() || !pointers[0].busy()) return;
+    lift(pointers[0], {e.mousePosition.x / scale, e.mousePosition.y / scale});
+    e.consumed = true;
+}
+void ThorSurface::press(Pointer &g, CPoint pos, bool shift, bool twice, float pressure) {
     refreshProject();
     if (!nameEdit && getFrame())
         getFrame()->setFocusView(this);
-    finish();
+    if (g.busy()) finish(g);
+    for (const auto &other : pointers)
+        if (other.pressed && other.pressed->action != Action::Strike &&
+            other.pressed->action != Action::Fracture) return;
+    g.pressure = pressure;
     keyboardControl = -1;
-    f.beginClipGesture();
-    mouse = anchor = {e.mousePosition.x / scale, e.mousePosition.y / scale};
-    e.consumed = true;
+    if (!busy()) f.beginClipGesture();
+    g.mouse = g.anchor = pos;
     for (const auto &item : controls)
-        if (item.box.pointInside(mouse)) {
+        if (item.box.pointInside(g.mouse)) {
             Control a = item; // Navigation can replace the layout.
             if (disabled(a))
                 return;
             if (a.action == Action::Param) {
-                if (a.style == Style::Vertical && e.modifiers.has(ModifierKey::Shift)) {
+                if (ownedParam(a.arg)) return;
+                if (a.style == Style::Vertical && shift) {
                     if (!linkedFaders.erase(a.arg))
                         linkedFaders.insert(a.arg);
                     invalid();
@@ -3337,7 +3419,7 @@ void ThorSurface::onMouseDownEvent(MouseDownEvent &e) {
                 }
                 if (view == View::Sound && a.box.left < split)
                     selectedField = a.arg;
-                relativeDrag = view == View::Sound && a.box.left < split && mouse.y < a.box.bottom - 23;
+                g.relativeDrag = view == View::Sound && a.box.left < split && g.mouse.y < a.box.bottom - 23;
                 if (a.style == Style::Vertical && view == View::Mixer && a.arg != Level) {
                     route = ((a.arg - NodeOffset) / NodeStride) * 8 + route % 8;
                     rebuild();
@@ -3352,28 +3434,30 @@ void ThorSurface::onMouseDownEvent(MouseDownEvent &e) {
                         rebuild();
                     }
                 }
-                if (e.clickCount == 2) {
+                if (twice) {
                     set(a.arg, defaultValue(a.arg));
                 } else {
-                    drag = Drag::Slider;
-                    dragId = a.arg;
-                    dragBox = a.box;
-                    dragStyle = a.style;
-                    initial = a.arg < 0 ? val(a.arg) : f.displayValue(a.arg);
+                    g.drag = Drag::Slider;
+                    g.dragId = a.arg;
+                    g.dragBox = a.box;
+                    g.dragStyle = a.style;
+                    g.initial = a.arg < 0 ? val(a.arg) : f.displayValue(a.arg);
                     if (a.style == Style::Vertical && linkedFaders.count(a.arg)) {
                         for (const auto &other : controls) {
                             if (other.style != Style::Vertical || other.arg == a.arg ||
-                                !linkedFaders.count(other.arg))
+                                !linkedFaders.count(other.arg) || ownedParam(other.arg))
                                 continue;
-                            linkedStart[other.arg] = val(other.arg);
+                            g.linkedStart[other.arg] = val(other.arg);
                             arm(other.arg);
                         }
                     }
-                    arm(dragId);
-                    move(mouse);
+                    arm(g.dragId);
+                    move(g, g.mouse);
                 }
             } else {
-                pressed = a;
+                if (a.action == Action::Panic) finish();
+                else if (busy() && a.action != Action::Strike && a.action != Action::Fracture) return;
+                g.pressed = a;
                 // Keep performance hits responsive on contact. Commands commit on release.
                 if (a.action == Action::Strike || a.action == Action::Fracture || a.action == Action::Panic)
                     activate(a);
@@ -3381,16 +3465,17 @@ void ThorSurface::onMouseDownEvent(MouseDownEvent &e) {
             invalid();
             return;
         }
-    if (view == View::Bay && mouse.x < split) {
-        downJack = bayJackAt(mouse);
-        if (downJack >= 0)
-            drag = Drag::BayCable;
+    if (view == View::Bay && g.mouse.x < split) {
+        if (dragging(Drag::BayCable)) return;
+        g.downJack = bayJackAt(g.mouse);
+        if (g.downJack >= 0)
+            g.drag = Drag::BayCable;
         return;
     }
     if (view == View::Mixer || view == View::Sends) {
-        if (mouse.y >= 78 && mouse.y < 150 && mouse.x >= 30 && mouse.x < 830) {
-            int n = int((mouse.x - 30) / 100);
-            if (mouse.x < 30 + n * 100 + 95)
+        if (g.mouse.y >= 78 && g.mouse.y < 150 && g.mouse.x >= 30 && g.mouse.x < 830) {
+            int n = int((g.mouse.x - 30) / 100);
+            if (g.mouse.x < 30 + n * 100 + 95)
                 chooseNode(n);
         }
         return;
@@ -3398,81 +3483,85 @@ void ThorSurface::onMouseDownEvent(MouseDownEvent &e) {
     if (view == View::Daw || view == View::Shortcuts || authorView() || view == View::Sound || view == View::Browser || view == View::Bay)
         return;
     if (view == View::Relay) {
-        if (mouse.x >= 160 && mouse.x <= 932 && mouse.y >= 71 && mouse.y < 487) {
-            if (e.modifiers.has(ModifierKey::Shift)) {
-                int n = int((mouse.y - 71) / 52);
+        if (g.mouse.x >= 160 && g.mouse.x <= 932 && g.mouse.y >= 71 && g.mouse.y < 487) {
+            if (shift) {
+                if (dragging(Drag::Relay)) return;
+                int n = int((g.mouse.y - 71) / 52);
                 if (!f.running)
                     f.setManual(true);
-                f.toggleRelayHold(n, int(std::round(8 * std::pow(30., (mouse.x - 160) / 772.))));
+                f.toggleRelayHold(n, int(std::round(8 * std::pow(30., (g.mouse.x - 160) / 772.))));
             } else {
-                drag = Drag::Relay;
-                move(mouse);
+                g.drag = Drag::Relay;
+                move(g, g.mouse);
             }
         }
         return;
     }
     if (view == View::Meters) {
-        if (!meterPage && mouse.x >= 30 && mouse.x < 929 && mouse.y >= 113 && mouse.y < 465)
-            chooseNode(int((mouse.y - 113) / 44));
-        if (meterPage == 1 && mouse.y >= 108 && mouse.y < 484)
-            chooseNode(int((mouse.y - 108) / 47));
+        if (!meterPage && g.mouse.x >= 30 && g.mouse.x < 929 && g.mouse.y >= 113 && g.mouse.y < 465)
+            chooseNode(int((g.mouse.y - 113) / 44));
+        if (meterPage == 1 && g.mouse.y >= 108 && g.mouse.y < 484)
+            chooseNode(int((g.mouse.y - 108) / 47));
         return;
     }
-    if (view == View::Pan && mouse.x > 550) {
-        if (std::abs(std::hypot(mouse.x - panX, mouse.y - panY) - panRadius) > 37)
+    if (view == View::Pan && g.mouse.x > 550) {
+        if (std::abs(std::hypot(g.mouse.x - panX, g.mouse.y - panY) - panRadius) > 37)
             return;
-        drag = Drag::Pan;
-        panNode = panHit(mouse);
-        panMoved = false;
-        panLastAngle = std::atan2(mouse.x - panX, panY - mouse.y);
-        panDegrees = val(PanRotation);
-        if (panNode < 0) {
-            dragId = PanRotation;
-            arm(dragId);
+        if (dragging(Drag::Pan) || ownedParam(PanRotation)) return;
+        g.drag = Drag::Pan;
+        g.panNode = panHit(g.mouse);
+        g.panMoved = false;
+        g.panLastAngle = std::atan2(g.mouse.x - panX, panY - g.mouse.y);
+        g.panDegrees = val(PanRotation);
+        if (g.panNode < 0) {
+            g.dragId = PanRotation;
+            arm(g.dragId);
         }
         return;
     }
-    if (view != View::Pan && xy.pointInside(mouse)) {
-        drag = Drag::XY;
-        dragId = target(false);
-        secondId = target(true);
-        initial = val(dragId);
-        initialMod = val(secondId);
-        arm(dragId);
-        arm(secondId);
+    if (view != View::Pan && xy.pointInside(g.mouse)) {
+        if (ownedParam(target(false)) || ownedParam(target(true))) return;
+        g.drag = Drag::XY;
+        g.dragId = target(false);
+        g.secondId = target(true);
+        g.initial = val(g.dragId);
+        g.initialMod = val(g.secondId);
+        arm(g.dragId);
+        arm(g.secondId);
         if (!routePad)
-            move(mouse);
+            move(g, g.mouse);
         return;
     }
     if (view == View::Grid || (view == View::Pan && !wireSurface())) {
-        int r = routeAt(mouse);
+        int r = routeAt(g.mouse);
         if (r < 0)
             return;
         route = r;
         if (routePad) {
-            drag = Drag::Trim;
-            dragId = mod ? 64 + r : r;
-            initial = val(dragId);
-            arm(dragId);
+            if (ownedParam(mod ? 64 + r : r)) return;
+            g.drag = Drag::Trim;
+            g.dragId = mod ? 64 + r : r;
+            g.initial = val(g.dragId);
+            arm(g.dragId);
         } else if (!routePad) {
-            drag = Drag::Paint;
-            move(mouse);
+            g.drag = Drag::Paint;
+            move(g, g.mouse);
         }
         rebuild();
         return;
     }
-    int port = portAt(mouse.y);
-    if (port >= 0 && mouse.x >= 16 && mouse.x <= 86) {
-        source = port;
-        route = node() * 8 + source;
-        drag = Drag::Cable;
-    } else if (port >= 0 && mouse.x >= 466 && mouse.x <= 536)
+    int port = portAt(g.mouse.y);
+    if (port >= 0 && g.mouse.x >= 16 && g.mouse.x <= 86) {
+        g.source = port;
+        route = node() * 8 + g.source;
+        g.drag = Drag::Cable;
+    } else if (port >= 0 && g.mouse.x >= 466 && g.mouse.x <= 536)
         route = port * 8 + route % 8;
-    else if (mouse.x >= 62 && mouse.x <= 490) {
+    else if (g.mouse.x >= 62 && g.mouse.x <= 490) {
         double lo = 0, hi = 1;
         for (int j = 0; j < 10; ++j) {
             double t = (lo + hi) * .5;
-            if (cableX(t) < mouse.x)
+            if (cableX(t) < g.mouse.x)
                 lo = t;
             else
                 hi = t;
@@ -3480,7 +3569,7 @@ void ThorSurface::onMouseDownEvent(MouseDownEvent &e) {
         double best = 17;
         for (int i = 0; i < 64; ++i)
             if (val(i)) {
-                double d = std::abs(mouse.y - cableY(i, (hi + lo) * .5));
+                double d = std::abs(g.mouse.y - cableY(i, (hi + lo) * .5));
                 if (d < best) {
                     best = d;
                     route = i;
@@ -3489,100 +3578,88 @@ void ThorSurface::onMouseDownEvent(MouseDownEvent &e) {
     }
     rebuild();
 }
-void ThorSurface::move(CPoint p) {
-    auto previous = mouse;
-    mouse = p;
-    if (drag == Drag::Relay) {
+void ThorSurface::move(Pointer &g, CPoint p) {
+    auto previous = g.mouse;
+    g.mouse = p;
+    if (g.drag == Drag::Relay) {
         int n = (p.x >= 160 && p.x <= 932 && p.y >= 71 && p.y < 487) ? int((p.y - 71) / 52) : -1;
-        if (n != relayNode) {
+        if (n != g.relayNode) {
             if (n < 0)
-                f.releaseRelay();
+                f.releaseRelay(relayMask(&g));
             else {
                 if (!f.running)
                     f.setManual(true);
                 int ms = int(std::round(8 * std::pow(30., (p.x - 160) / 772.)));
-                int step = n >= relayNode ? 1 : -1;
-                for (int row = relayNode < 0 ? n : relayNode + step;; row += step) {
-                    f.relayTouch(row, ms);
+                int step = n >= g.relayNode ? 1 : -1;
+                for (int row = g.relayNode < 0 ? n : g.relayNode + step;; row += step) {
+                    f.relayTouch(row, ms, relayMask(&g));
                     if (row == n)
                         break;
                 }
             }
-            relayNode = n;
+            g.relayNode = n;
         }
-    } else if (drag == Drag::XY) {
-        if (routePad && std::hypot(p.x - anchor.x, p.y - anchor.y) < 7 && val(dragId) == initial &&
-            val(secondId) == initialMod)
+    } else if (g.drag == Drag::XY) {
+        if (routePad && std::hypot(p.x - g.anchor.x, p.y - g.anchor.y) < 7 && val(g.dragId) == g.initial &&
+            val(g.secondId) == g.initialMod)
             return;
-        int x = int(std::lround(routePad ? initial + (p.x - anchor.x) / 1.29 : (p.x - 747) / 1.29));
-        int y = int(std::lround(routePad ? initialMod + (anchor.y - p.y) / 1.29 : (278 - p.y) / 1.29));
-        write(dragId, !routePad && std::abs(x) <= 2 ? 0 : std::clamp(x, -100, 100));
-        write(secondId, !routePad && std::abs(y) <= 2 ? 0 : std::clamp(y, -100, 100));
-    } else if (drag == Drag::Trim) {
-        write(dragId, int(std::clamp(initial + .8 * (anchor.y - p.y), -100., 100.)));
-    } else if (drag == Drag::Paint) {
+        int x = int(std::lround(routePad ? g.initial + (p.x - g.anchor.x) / 1.29 : (p.x - 747) / 1.29));
+        int y = int(std::lround(routePad ? g.initialMod + (g.anchor.y - p.y) / 1.29 : (278 - p.y) / 1.29));
+        write(g.dragId, !routePad && std::abs(x) <= 2 ? 0 : std::clamp(x, -100, 100));
+        write(g.secondId, !routePad && std::abs(y) <= 2 ? 0 : std::clamp(y, -100, 100));
+    } else if (g.drag == Drag::Trim) {
+        write(g.dragId, int(std::clamp(g.initial + .8 * (g.anchor.y - p.y), -100., 100.)));
+    } else if (g.drag == Drag::Paint) {
         int points = std::max(1, int(std::ceil(std::hypot(p.x - previous.x, p.y - previous.y) / 19.)));
         for (int j = 1; j <= points; ++j) {
             double t = double(j) / points;
             int r = routeAt({previous.x + (p.x - previous.x) * t, previous.y + (p.y - previous.y) * t});
-            if (r >= 0 && !(painted & (uint64_t(1) << r))) {
-                painted |= uint64_t(1) << r;
-                paint(r);
+            if (r >= 0 && !(g.painted & (uint64_t(1) << r))) {
+                g.painted |= uint64_t(1) << r;
+                paint(r, g.pressure);
             }
         }
         rebuild();
-    } else if (drag == Drag::Slider) {
-        const auto &r = dragBox;
-        int lo = minimum(dragId), hi = maximum(dragId);
-        if (relativeDrag && p.x == anchor.x && initial == val(dragId))
+    } else if (g.drag == Drag::Slider) {
+        const auto &r = g.dragBox;
+        int lo = minimum(g.dragId), hi = maximum(g.dragId);
+        if (g.relativeDrag && p.x == g.anchor.x && g.initial == val(g.dragId))
             return;
         double t = (p.x - r.left - 9) / (r.getWidth() - 18);
-        if (relativeDrag)
-            t = double(initial - lo) / (hi - lo) + (p.x - anchor.x) / (r.getWidth() - 18);
-        else if (dragStyle == Style::Vertical)
+        if (g.relativeDrag)
+            t = double(g.initial - lo) / (hi - lo) + (p.x - g.anchor.x) / (r.getWidth() - 18);
+        else if (g.dragStyle == Style::Vertical)
             t = (r.bottom - 42 - p.y) / (r.getHeight() - 52);
-        if (!linkedStart.empty())
-            t = double(initial - lo) / (hi - lo) + (anchor.y - p.y) / (r.getHeight() - 52);
+        if (!g.linkedStart.empty())
+            t = double(g.initial - lo) / (hi - lo) + (g.anchor.y - p.y) / (r.getHeight() - 52);
         int target = lo + int(std::lround(std::clamp(t, 0., 1.) * (hi - lo)));
-        if (linkedStart.empty())
-            write(dragId, target);
+        if (g.linkedStart.empty())
+            write(g.dragId, target);
         else {
             Instrument::Batch batch(f);
-            write(dragId, target);
-            for (auto [id, start] : linkedStart)
-                write(id, std::clamp(start + target - initial, minimum(id), maximum(id)));
+            write(g.dragId, target);
+            for (auto [id, start] : g.linkedStart)
+                write(id, std::clamp(start + target - g.initial, minimum(id), maximum(id)));
         }
-    } else if (drag == Drag::Pan) {
-        if (!panMoved && std::hypot(p.x - anchor.x, p.y - anchor.y) < 6)
+    } else if (g.drag == Drag::Pan) {
+        if (!g.panMoved && std::hypot(p.x - g.anchor.x, p.y - g.anchor.y) < 6)
             return;
-        panMoved = true;
-        if (panNode >= 0 || std::hypot(p.x - panX, p.y - panY) < 30)
+        g.panMoved = true;
+        if (g.panNode >= 0 || std::hypot(p.x - panX, p.y - panY) < 30)
             return;
         const double angle = std::atan2(p.x - panX, panY - p.y);
-        panDegrees += std::remainder(angle - panLastAngle, double(Tau)) * 360 / Tau;
-        panLastAngle = angle;
-        write(dragId, (int(std::lround(panDegrees)) % 360 + 360) % 360);
+        g.panDegrees += std::remainder(angle - g.panLastAngle, double(Tau)) * 360 / Tau;
+        g.panLastAngle = angle;
+        write(g.dragId, (int(std::lround(g.panDegrees)) % 360 + 360) % 360);
     }
     invalid();
 }
-void ThorSurface::onMouseMoveEvent(MouseMoveEvent &e) {
-    if (pressed) {
-        mouse = {e.mousePosition.x / scale, e.mousePosition.y / scale};
-        invalid();
-        e.consumed = true;
-        return;
-    }
-    if (drag == Drag::None)
-        return;
-    move({e.mousePosition.x / scale, e.mousePosition.y / scale});
-    e.consumed = true;
-}
-void ThorSurface::onMouseUpEvent(MouseUpEvent &e) {
-    if (pressed) {
-        const auto button = *pressed;
-        pressed.reset();
-        mouse = {e.mousePosition.x / scale, e.mousePosition.y / scale};
-        if (button.box.pointInside(mouse) && button.action != Action::Strike &&
+void ThorSurface::lift(Pointer &g, CPoint p) {
+    if (g.pressed) {
+        const auto button = *g.pressed;
+        g.pressed.reset();
+        g.mouse = p;
+        if (button.box.pointInside(g.mouse) && button.action != Action::Strike &&
             button.action != Action::Fracture && button.action != Action::Panic) {
             auto it = std::find_if(controls.begin(), controls.end(), [&](const Control &a) {
                 return sameButton(a, button);
@@ -3591,52 +3668,50 @@ void ThorSurface::onMouseUpEvent(MouseUpEvent &e) {
                 activate(button);
         }
         invalid();
-        e.consumed = true;
         return;
     }
-    if (drag == Drag::None)
+    if (g.drag == Drag::None)
         return;
-    CPoint p{e.mousePosition.x / scale, e.mousePosition.y / scale};
-    move(p);
-    if (drag == Drag::BayCable) {
+    move(g, p);
+    if (g.drag == Drag::BayCable) {
         int target = bayJackAt(p);
-        if (target == downJack)
+        if (target == g.downJack)
             jack(target);
         else if (target >= 0) {
             wireDest = wireSource = -1;
-            jack(downJack);
+            jack(g.downJack);
             jack(target);
         }
-        downJack = -1;
+        g.downJack = -1;
     }
-    if (drag == Drag::Cable && p.x >= 466 && p.x <= 536) {
+    if (g.drag == Drag::Cable && p.x >= 466 && p.x <= 536) {
         int n = portAt(p.y);
         if (n >= 0) {
-            route = n * 8 + source;
+            route = n * 8 + g.source;
+            if (ownedParam(route) || ownedParam(MotionOffset + route)) { finish(g); return; }
             if (val(route))
                 set(route, 0);
             else
                 paint(route);
         }
     }
-    if (drag == Drag::Pan) {
+    if (g.drag == Drag::Pan) {
         int dest = panHit(p);
-        if (panNode < 0)
+        if (g.panNode < 0)
             pendingPan = -1;
-        else if (dest >= 0 && dest != panNode)
-            swapPan(panNode, dest);
-        else if (!panMoved) {
-            if (pendingPan >= 0 && pendingPan != panNode)
-                swapPan(pendingPan, panNode);
+        else if (dest >= 0 && dest != g.panNode)
+            swapPan(g.panNode, dest);
+        else if (!g.panMoved) {
+            if (pendingPan >= 0 && pendingPan != g.panNode)
+                swapPan(pendingPan, g.panNode);
             else {
-                pendingPan = pendingPan == panNode ? -1 : panNode;
-                chooseNode(panNode);
+                pendingPan = pendingPan == g.panNode ? -1 : g.panNode;
+                chooseNode(g.panNode);
             }
         }
     }
-    finish();
+    finish(g);
     rebuild();
-    e.consumed = true;
 }
 void ThorSurface::open(bool saving) {
     if (picker)

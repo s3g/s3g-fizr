@@ -6,6 +6,7 @@
 #include "pluginterfaces/vst/ivstprocesscontext.h"
 #include "public.sdk/source/common/memorystream.h"
 #include <clap/clap.h>
+#include "touch_input.h"
 #include "../../native/fizr_engine.h"
 #include <cmath>
 #include <cstring>
@@ -17,6 +18,8 @@
 #include <vector>
 #ifdef __APPLE__
 #import <AppKit/AppKit.h>
+#import <QuartzCore/QuartzCore.h>
+#include "direct_touch.h"
 #include <dlfcn.h>
 #else
 #include <windows.h>
@@ -221,12 +224,22 @@ static void toggleHelperText(NSView *parent) {
     tap(parent, 1110, 253); // HELPER TEXT
     tap(parent, 1410, 192); // BACK
 }
+// VSTGUI paints into a sublayer. A background test host can otherwise
+// sample the previous page even after the NSView has displayed.
+static void flushEditor(NSView *view) {
+    [view.window displayIfNeeded];
+    [view displayIfNeeded];
+    [view.layer displayIfNeeded];
+    for (CALayer *layer in view.layer.sublayers) [layer displayIfNeeded];
+    [CATransaction flush];
+}
 static void checkPanHint(NSView *parent, bool expected) {
-    tap(parent, 1436, 24); // MIX
+    directTouch(parent, 77, NSTouchPhaseBegan, 1436, 24, 540); // MIX, including scaled VST3.
+    directTouch(parent, 77, NSTouchPhaseEnded, 1436, 24, 540);
     tap(parent, 697, 44);  // PAN
     [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:.07]];
     NSView *view = parent.subviews.lastObject;
-    [view displayIfNeeded];
+    flushEditor(view);
     NSBitmapImageRep *rep = [view bitmapImageRepForCachingDisplayInRect:view.bounds];
     [view cacheDisplayInRect:view.bounds toBitmapImageRep:rep];
     auto hasText = [&](int top, int bottom) {
@@ -245,7 +258,7 @@ static void checkPanHint(NSView *parent, bool expected) {
 // Sample inside the filled Stop Rec control, clear of its lettering.
 static bool stopRecVisible(NSView *parent) {
     NSView *view = parent.subviews.lastObject;
-    [view displayIfNeeded];
+    flushEditor(view);
     NSBitmapImageRep *rep = [view bitmapImageRepForCachingDisplayInRect:view.bounds];
     [view cacheDisplayInRect:view.bounds toBitmapImageRep:rep];
     NSInteger x = 1470 * rep.pixelsWide / 1580;
@@ -256,7 +269,7 @@ static bool stopRecVisible(NSView *parent) {
 }
 static bool routeValueIsMint(NSView *parent) {
     NSView *view = parent.subviews.lastObject;
-    [view displayIfNeeded];
+    flushEditor(view);
     NSBitmapImageRep *rep = [view bitmapImageRepForCachingDisplayInRect:view.bounds];
     [view cacheDisplayInRect:view.bounds toBitmapImageRep:rep];
     // Read the value line of the route Gain card, excluding the meter rail.
@@ -274,7 +287,7 @@ static bool routeValueIsMint(NSView *parent) {
 // Measure the brightest pixels across a thin section of each ray, between the ring and speakers.
 static double panRay(NSView *parent, double speakerX) {
     NSView *view = parent.subviews.lastObject;
-    [view displayIfNeeded];
+    flushEditor(view);
     NSBitmapImageRep *rep = [view bitmapImageRepForCachingDisplayInRect:view.bounds];
     [view cacheDisplayInRect:view.bounds toBitmapImageRep:rep];
     double sum = 0;
@@ -294,7 +307,7 @@ static double panRay(NSView *parent, double speakerX) {
 static bool relayLatched(NSView *parent, int row) {
     [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:.07]];
     NSView *view = parent.subviews.lastObject;
-    [view displayIfNeeded];
+    flushEditor(view);
     NSBitmapImageRep *rep = [view bitmapImageRepForCachingDisplayInRect:view.bounds];
     [view cacheDisplayInRect:view.bounds toBitmapImageRep:rep];
     NSInteger y = (97 + 52 * row) * rep.pixelsHigh / 540;
@@ -309,7 +322,7 @@ static bool relayLatched(NSView *parent, int row) {
 }
 static bool scopeBackgroundIsDark(NSView *parent) {
     NSView *view = parent.subviews.lastObject;
-    [view displayIfNeeded];
+    flushEditor(view);
     NSBitmapImageRep *rep = [view bitmapImageRepForCachingDisplayInRect:view.bounds];
     [view cacheDisplayInRect:view.bounds toBitmapImageRep:rep];
     NSColor *c = [[rep colorAtX:670 * rep.pixelsWide / 1580 y:145 * rep.pixelsHigh / 540]
@@ -324,6 +337,7 @@ static void capture(NSView *parent, const char *name) {
     [parent.window displayIfNeeded];
     [view displayIfNeeded];
     [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.09]];
+    flushEditor(view);
     NSBitmapImageRep *rep = [view bitmapImageRepForCachingDisplayInRect:view.bounds];
     [view cacheDisplayInRect:view.bounds toBitmapImageRep:rep];
     auto path = fs::path(dir) / (std::string(name) + ".png");
@@ -335,7 +349,7 @@ static void capture(NSView *parent, const char *name) {
 static uint64_t inkSignature(NSView *parent, int x0, int y0, int x1, int y1) {
     [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:.04]];
     NSView *view = parent.subviews.lastObject;
-    [view displayIfNeeded];
+    flushEditor(view);
     NSBitmapImageRep *rep = [view bitmapImageRepForCachingDisplayInRect:view.bounds];
     [view cacheDisplayInRect:view.bounds toBitmapImageRep:rep];
     uint64_t ink = 0;
@@ -422,6 +436,27 @@ static void checkPanel(const clap_plugin_t *p, NSView *parent) {
         return v;
     };
     playPanel(p, parent);
+    // Two crossing cables, only the lifted one commits. A cancelled cable
+    // must not toggle its destination, even if it was already over the jack.
+    auto touch = [parent](int id, NSTouchPhase phase, double x, double y) {
+        directTouch(parent, id, phase, x, y, 540);
+    };
+    double priorA = value(62), priorB = value(55);
+    // A DAW can take focus mid-drag and deliver the release much later.
+    mouse(parent, 62, 429, NSEventTypeLeftMouseDown);
+    mouse(parent, 490, 491, NSEventTypeLeftMouseDragged);
+    [NSNotificationCenter.defaultCenter postNotificationName:NSWindowDidResignKeyNotification
+                                                     object:parent.window];
+    mouse(parent, 490, 491, NSEventTypeLeftMouseUp);
+    check(value(62) == priorA, "Stale mouse release patched a wire after focus loss");
+    touch(52, NSTouchPhaseBegan, 62, 429);
+    touch(19, NSTouchPhaseBegan, 62, 491);
+    touch(19, NSTouchPhaseMoved, 490, 429);
+    touch(52, NSTouchPhaseEnded, 490, 491);
+    touch(19, NSTouchPhaseCancelled, 490, 429);
+    check(value(62) != priorA && value(55) == priorB, "Independent wire release and cancellation");
+    tap(parent, 62, 57);
+    tap(parent, 490, 57);
     capture(parent, "wires");
     tap(parent, 882, 32); // ROUTE, then drag gain and modulation together.
     double baseGain = value(0), baseMod = value(64);
@@ -435,6 +470,17 @@ static void checkPanel(const clap_plugin_t *p, NSView *parent) {
     playPanel(p, parent);
     capture(parent, "grid");
     tap(parent, 1436, 24); // MIX
+    touch(71, NSTouchPhaseBegan, 74, 410);
+    touch(23, NSTouchPhaseBegan, 176, 239);
+    touch(71, NSTouchPhaseMoved, 74, 239);
+    touch(23, NSTouchPhaseMoved, 176, 410);
+    check(std::abs(value(129) - 74) < 2 && value(129 + fizr::NodeStride) < 10,
+          "Simultaneous mixer gestures");
+    touch(71, NSTouchPhaseEnded, 74, 239);
+    touch(23, NSTouchPhaseMoved, 176, 200);
+    check(std::abs(value(129) - 74) < 2 && value(129 + fizr::NodeStride) > 80,
+          "Lifting one fader interrupted the other");
+    touch(23, NSTouchPhaseCancelled, 176, 200);
     mouse(parent, 74, 410, NSEventTypeLeftMouseDown);
     mouse(parent, 74, 239, NSEventTypeLeftMouseDragged);
     mouse(parent, 74, 239, NSEventTypeLeftMouseUp);
@@ -857,17 +903,21 @@ static void clapHost(const fs::path &binary, void *parent, const std::vector<cha
 }
 int main(int argc, char **argv) {
     try {
+        checkTouchInput();
         check(argc == 4, "Expected VST3, CLAP and project paths");
 #ifdef __APPLE__
         fs::path prefs = fs::temp_directory_path() / NSUUID.UUID.UUIDString.UTF8String;
         check(fs::create_directory(prefs) && setenv("S3G_FIZR_PREFERENCES_DIR", prefs.c_str(), 1) == 0,
               "Could not isolate test preferences");
         [NSApplication sharedApplication];
+        [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
+        [NSApp finishLaunching];
         auto *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 1317, 450)
                                                    styleMask:NSWindowStyleMaskBorderless
                                                      backing:NSBackingStoreBuffered
                                                        defer:NO];
-        [window orderFront:nil];
+        [window center];
+        [window orderFrontRegardless];
         [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:.12]];
         void *parent = (__bridge void *)window.contentView;
 #else

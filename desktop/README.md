@@ -17,6 +17,15 @@ Open **Setup → Settings → Helper Text** to show or hide gesture and keyboard
 
 FIZR processes audio directly, with zero added buffering. Simultaneous host automation points are applied as a group. Points at different sample positions remain separate. Project saving uses a snapshot so audio processing can continue during export.
 
+## Direct touch in CLAP and VST3
+
+- In **Wires**, drag from two sources at once. Lift each finger over its destination to connect or disconnect that route. A cancelled drag leaves its cable unchanged.
+- In **Grid**, paint with multiple fingers or adjust the XY brush while painting. A pen that reports pressure scales the signed brush gain. Fingers apply the selected gain.
+- In **Relay**, hold several rows and slide between them. Releasing a row leaves the other fingers and Shift latches active.
+- In **Mix** or **Sends**, move separate faders at once. The first finger on a parameter owns it until release. During Control Clip recording, overlapping gestures share an undo step.
+
+Lift before changing pages. The insert bay and the pan ring each accept one drag at a time. The editor tracks up to ten direct contacts per instance with AppKit on macOS 27 and Windows pointer input. The host must forward direct touch to the embedded editor. A trackpad or a host that sends only mouse events retains mouse operation. Physical touchscreen and pen behavior in DAWs still needs verification.
+
 ## Keyboard and DAW controls
 
 Click inside the editor and press **K** for the key list. **M** opens Mixer, **S** Sends, **I** Inserts, **F** FX, **B** Browse, **E** Edit, **L** Scenes, **C** Control Clip and **U** Setup. Use **1–4** for Grid, Wires, Meters and Relay.
@@ -47,7 +56,7 @@ Older sessions open in Main Only. Loading a Thor project leaves routing in place
 
 The file keeps the current working patch, named scenes, inserts and cables, all four Control Clips per scene, the selected clip in each scene, and sequence rate, order and fades. Sound, mix and insert edits stay in the working patch until **Update**. During sequence playback, **Update** and **Save As** capture the sounding step. Turning a sound parameter by hand takes that patch into Live. Main output can be adjusted while the sequence continues. DAW parameter automation follows the host timeline and does not take over the sequence. Route Fade is a device preference on Thor and is saved with the DAW session in the plugin.
 
-Saving your DAW session embeds the project. Plugin 0.2.0 opens sessions from versions 0.1.0–0.1.9. After reopening a DAW session, the first portable save asks for a filename.
+Saving your DAW session embeds the project. Plugin 0.2.1 opens sessions from versions 0.1.0–0.2.0. After reopening a DAW session, the first portable save asks for a filename.
 
 ## Patch, inserts and Control Clips
 
