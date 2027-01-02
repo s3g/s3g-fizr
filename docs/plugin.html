@@ -29,7 +29,8 @@
       <main class="content" id="content">
         <h1>FIZR in a DAW</h1>
         <p class="lead">Load FIZR on an instrument track. Listen to the stereo mix or record the eight nodes separately. VST3 and CLAP use the same eight-node feedback engine, editor and project format as the Thor app. Each track instance has its own patch, scenes, Control Clips and transport state.</p>
-        <p><strong>New in 0.2.0</strong> · Send <a href="#outputs">individual nodes and effects</a> to their own tracks. Press <kbd>D</kbd> to <a href="#daw">assign macros, sync clips or cue scenes</a> and <kbd>K</kbd> to see the keyboard shortcuts.</p>
+        <p><strong>New in 0.2.1</strong> · On a supported touchscreen, drag several wires at once, paint the grid with multiple fingers or move separate Mix and Sends faders together. A compatible pen can vary the grid brush gain. Your host must pass direct touch or pen data to the plugin.</p>
+        <p>Send <a href="#outputs">individual nodes and effects</a> to their own tracks. Press <kbd>D</kbd> to <a href="#daw">assign macros, sync clips or cue scenes</a> and <kbd>K</kbd> to see the keyboard shortcuts.</p>
         <figure class="screen">
           <a class="figure-link" href="images/desktop-wires.webp"><img src="images/desktop-wires.webp" width="2634" height="900" alt="FIZR plugin with the live wire traces and XY brush on the left and the Patch controls on the right." loading="lazy" decoding="async"></a>
           <figcaption>The left pane shows which nodes feed one another. The brush and the right-hand Patch panel stay available while the DAW plays.</figcaption>
@@ -125,7 +126,9 @@
         </ol>
         <p>For a record of exactly what you heard, capture 1–2 as well. Summing the mono tracks alone leaves out the stereo placement and shared processing.</p>
 
-        <h2 id="editor">Mouse and keyboard controls</h2>
+        <h2 id="editor">Mouse, touch and keyboard controls</h2>
+        <p>Hold several Relay rows and lift one finger at a time. The other rows and Shift latches stay active. During Control Clip recording, overlapping edits share one undo step. Lift before changing pages. Pan and the insert patchbay accept one drag at a time.</p>
+        <p>Press <kbd>Esc</kbd> during a drag to release it. If your DAW takes focus while you patch a wire, a late mouse release leaves the cable unchanged.</p>
         <p>Use the left pane as Thor’s upper performance screen and the right pane as the lower controls. Open <a href="mix.html#sends">Mix → Sends</a> and switch the performance view to <strong>Meters</strong> to watch the result while riding a send.</p>
         <p>The editor opens at 1317 × 450. Drag a corner to resize both panes together in hosts that support resizing. The performance screen stays at 16:9 and the control panel at 31:27. Set FIZR and ROUT to the same window height for matching text size.</p>
         <div class="table-scroll"><table>

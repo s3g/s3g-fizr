@@ -5,7 +5,7 @@ feedback builds, breaks up and settles into a new tone. FIZR is a stereo feedbac
 instrument for the **AYN Thor** and a **VST3 and CLAP plugin** for DAWs.
 
 [Illustrated manual](https://s3g.github.io/s3g-fizr/) ·
-[Plugin 0.2.0](https://github.com/s3g/s3g-fizr/releases/tag/plugin-v0.2.0) ·
+[Plugin 0.2.1](https://github.com/s3g/s3g-fizr/releases/tag/plugin-v0.2.1) ·
 [Thor APK 0.6.0](https://github.com/s3g/s3g-fizr/releases/tag/v0.6.0) ·
 [Project exchange](https://s3g.github.io/s3g-fizr/projects.html#exchange)
 
@@ -28,11 +28,12 @@ a rate in Hz and a fade for each step.
 
 ## FIZR plugin
 
-[Download VST3 and CLAP](https://github.com/s3g/s3g-fizr/releases/tag/plugin-v0.2.0)
+[Download VST3 and CLAP](https://github.com/s3g/s3g-fizr/releases/tag/plugin-v0.2.1)
 for macOS 11 or later on Apple silicon or Intel, or try the **experimental Windows x64**
 build. The Mac package includes a per-user installer.
 
 - Insert FIZR as a stereo instrument. The plugin opens on **Hollow Exchange**. Press **Run** or start the DAW. MIDI notes 36–43 strike nodes 1–8.
+- On a compatible touchscreen, patch several wires, paint the grid or move multiple faders together. Your DAW must forward direct touch to the editor.
 - Each instance has its own patch, clips, scenes and transport. Use **Setup → Save As** to take an editable `.fizr` project to Thor. Record a Control Clip for gestures you want to travel with the project.
 - The [plugin guide](https://s3g.github.io/s3g-fizr/plugin.html) covers installation, MIDI, transport and automation.
 - Press **K** for [keyboard navigation](https://s3g.github.io/s3g-fizr/plugin.html#keys) and **D** for [DAW settings](https://s3g.github.io/s3g-fizr/plugin.html#daw). Queue scenes and clips on the beat or bar, recall scenes by MIDI, sync clip lengths, automate eight macros and record stereo effects returns.
